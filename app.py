@@ -25,7 +25,7 @@ except ImportError:
     HAS_PPTX = False
 
 # 1. Cấu hình trang
-st.set_page_config(page_title="Báo Cáo Bán Hàng ABL 2026 (v22 - Hỗ trợ Brand & Nhà cung cấp)", page_icon="📊", layout="wide")
+st.set_page_config(page_title="Báo Cáo Bán Hàng ABL 2026 (v23 - Top 10 theo 4 Nhóm 2)", page_icon="📊", layout="wide")
 st.title("📊 Dashboard Phân Tích Bán Hàng & Cơ Cấu Nhóm Hàng - ABL")
 
 # 2. Khóa mật khẩu đăng nhập nội bộ
@@ -93,6 +93,44 @@ def build_fixed_color_map(df_full):
             color_map[sku] = MASTER_PALETTE[h % len(MASTER_PALETTE)]
 
     return color_map
+
+def render_top10_tables_by_n2(df_hierarchy, child_col, child_label, sort_col, metric_label):
+    """Hiển thị 4 bảng Top 10 mục con (Nhóm 1 / Brand / Nhà cung cấp) cao nhất của 4 nhóm chính trong Nhóm 2."""
+    n2_groups = sorted(df_hierarchy["Nhóm2"].dropna().unique().tolist())
+    if not n2_groups:
+        return
+    st.markdown("---")
+    st.markdown(f"#### 🏆 Top 10 {child_label} Cao Nhất Theo {metric_label} Của Từng Ngành Hàng Chính (Nhóm 2)")
+    
+    # Chia 2 cột mỗi hàng (tối đa 4 nhóm chính -> lưới 2x2 gọn gàng)
+    for row_start in range(0, len(n2_groups), 2):
+        cols = st.columns(2)
+        for idx_in_row, n2_name in enumerate(n2_groups[row_start:row_start + 2]):
+            with cols[idx_in_row]:
+                sub_n2 = (
+                    df_hierarchy[df_hierarchy["Nhóm2"] == n2_name]
+                    .sort_values(sort_col, ascending=False)
+                    .head(10)
+                    .copy()
+                )
+                n2_total_val = df_hierarchy[df_hierarchy["Nhóm2"] == n2_name][sort_col].sum()
+                sub_n2.insert(0, "Hạng", range(1, len(sub_n2) + 1))
+                sub_n2["Tỷ trọng N2 (%)"] = (sub_n2[sort_col] / n2_total_val * 100) if n2_total_val > 0 else 0
+                
+                show_cols = ["Hạng", child_col, "So_SKU", "So_luong", "Doanh_thu", "Loi_nhuan", "Tỷ trọng N2 (%)", "Biên LN (%)"]
+                st.markdown(f"**📌 {n2_name}** (Top {len(sub_n2)} {child_label} theo *{metric_label}*)")
+                st.dataframe(
+                    sub_n2[show_cols].style.format({
+                        "So_luong": "{:,.2f}",
+                        "Doanh_thu": "{:,.0f}",
+                        "Loi_nhuan": "{:,.0f}",
+                        "Tỷ trọng N2 (%)": "{:.1f}%",
+                        "Biên LN (%)": "{:.1f}%"
+                    }),
+                    use_container_width=True,
+                    hide_index=True,
+                    height=315
+                )
 
 def build_complete_daily_series(df_source, master_days_df, group_col, selected_items, value_col):
     if master_days_df.empty or not selected_items:
@@ -560,6 +598,8 @@ if view_mode == "🗂️ Phân tích theo Nhóm Hàng (N2 → N1 → SKU)":
                     height=320
                 )
 
+            render_top10_tables_by_n2(df_hierarchy, "Nhóm1", "Nhóm 1", grp_col, grp_metric_lbl)
+
     # TAB 2: N1 -> SKU
     with tab_n1_sku:
         st.subheader("📦 Cơ Cấu & Xu Hướng Bán Hàng: Nhóm 1 (Cha) → SKU (Chi tiết)")
@@ -943,6 +983,8 @@ elif view_mode == "🏷️ Phân tích theo Brand (N2 → Brand → SKU)":
                     use_container_width=True,
                     height=320
                 )
+
+            render_top10_tables_by_n2(df_br_hierarchy, "Brand", "Brand", br_col, br_metric_lbl)
 
     # TAB 2 (BRAND): PHÂN TÍCH PHÂN CẤP BRAND (CHA) -> SKU (CHI TIẾT)
     with tab_br_sku:
@@ -1330,6 +1372,8 @@ else:
                     use_container_width=True,
                     height=320
                 )
+
+            render_top10_tables_by_n2(df_ncc_hierarchy, "Nhà cung cấp", "Nhà cung cấp", ncc_col, ncc_metric_lbl)
 
     # TAB 2 (NCC): PHÂN TÍCH PHÂN CẤP NHÀ CUNG CẤP (CHA) -> SKU (CHI TIẾT)
     with tab_ncc_sku:
