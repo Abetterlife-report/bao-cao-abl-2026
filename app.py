@@ -7,6 +7,9 @@ import plotly.graph_objects as go
 import streamlit as st
 from sqlalchemy import create_engine
 
+# Nới trần giới hạn số ô render của Pandas Styler để tránh lỗi StreamlitAPIException khi bảng lớn
+pd.set_option("styler.render.max_elements", 5_000_000)
+
 try:
     import matplotlib
     matplotlib.use("Agg")
@@ -120,13 +123,14 @@ def render_top10_tables_by_n2(df_hierarchy, child_col, child_label, sort_col, me
                 show_cols = ["Hạng", child_col, "So_SKU", "So_luong", "Doanh_thu", "Loi_nhuan", "Tỷ trọng N2 (%)", "Biên LN (%)"]
                 st.markdown(f"**📌 {n2_name}** (Top {len(sub_n2)} {child_label} theo *{metric_label}*)")
                 st.dataframe(
-                    sub_n2[show_cols].style.format({
-                        "So_luong": "{:,.2f}",
-                        "Doanh_thu": "{:,.0f}",
-                        "Loi_nhuan": "{:,.0f}",
-                        "Tỷ trọng N2 (%)": "{:.1f}%",
-                        "Biên LN (%)": "{:.1f}%"
-                    }),
+                    sub_n2[show_cols],
+                    column_config={
+                        "So_luong": st.column_config.NumberColumn(format="%.2f"),
+                        "Doanh_thu": st.column_config.NumberColumn(format="%,.0f"),
+                        "Loi_nhuan": st.column_config.NumberColumn(format="%,.0f"),
+                        "Tỷ trọng N2 (%)": st.column_config.NumberColumn(format="%.1f%%"),
+                        "Biên LN (%)": st.column_config.NumberColumn(format="%.1f%%"),
+                    },
                     use_container_width=True,
                     hide_index=True,
                     height=315
@@ -237,6 +241,29 @@ def load_sql_data():
             df_sql["Nhà cung cấp"] = df_sql[ncc_col_found]
         df_sql["Nhà cung cấp"] = df_sql["Nhà cung cấp"].fillna("(Chưa phân Nhà cung cấp)").astype(str).str.strip()
         df_sql.loc[df_sql["Nhà cung cấp"].isin(["", "nan", "None", "0", "NULL", "null"]), "Nhà cung cấp"] = "(Chưa phân Nhà cung cấp)"
+
+    # Ép kiểu chuẩn cho các cột số tránh lỗi Arrow / Styler
+    num_cols = ["Số lượng", "Đơn giá trước thuế", "Doanh thu", "Thuế GTGT", "Giá xuất kho", "Lợi nhuận"]
+    for col in num_cols:
+        if col in df_sql.columns:
+            df_sql[col] = pd.to_numeric(df_sql[col], errors="coerce").fillna(0.0)
+
+    # Đảm bảo các cột chuỗi không bị lẫn kiểu dữ liệu khác
+    str_cols = [
+        "Nhóm2", "Nhóm1", "Brand", "Nhà cung cấp", "Mã hàng hóa",
+        "Tên hàng hóa", "Đơn vị tính", "Mã đơn hàng eShop",
+        "Số hóa đơn", "Nguồn file", "Ngày hiển thị"
+    ]
+    for col in str_cols:
+        if col in df_sql.columns:
+            df_sql[col] = df_sql[col].fillna("").astype(str)
+
+    # Phòng hờ trường hợp bảng SQL chưa có sẵn cột SKU_Label
+    if "SKU_Label" not in df_sql.columns:
+        df_sql["SKU_Label"] = df_sql["Mã hàng hóa"] + " - " + df_sql["Tên hàng hóa"]
+    else:
+        df_sql["SKU_Label"] = df_sql["SKU_Label"].fillna("").astype(str)
+
     return df_sql
 
 df_all_sql = load_sql_data()
@@ -416,7 +443,7 @@ view_mode = st.radio(
 st.markdown("---")
 
 # ==============================================================================
-# CHẾ ĐỘ 1: PHÂN TÍCH THEO NHÓM HÀNG (N2 -> N1 -> SKU) - GIỮ NGUYÊN GỐC
+# CHẾ ĐỘ 1: PHÂN TÍCH THEO NHÓM HÀNG (N2 -> N1 -> SKU)
 # ==============================================================================
 if view_mode == "🗂️ Phân tích theo Nhóm Hàng (N2 → N1 → SKU)":
     tab_grp, tab_n1_sku, tab1, tab2, tab3, tab4, tab5 = st.tabs([
@@ -578,23 +605,33 @@ if view_mode == "🗂️ Phân tích theo Nhóm Hàng (N2 → N1 → SKU)":
             with b_col1:
                 st.markdown("#### 📌 Tổng hợp theo Nhóm 2 (Ngành hàng cha)")
                 st.dataframe(
-                    df_nhom2_sum.style.format({
-                        "So_luong": "{:,.2f}", "Doanh_thu": "{:,.0f}",
-                        "Gia_von": "{:,.0f}", "Loi_nhuan": "{:,.0f}",
-                        "Tỷ trọng DT (%)": "{:.1f}%", "Biên LN (%)": "{:.1f}%"
-                    }),
+                    df_nhom2_sum,
+                    column_config={
+                        "So_luong": st.column_config.NumberColumn(format="%.2f"),
+                        "Doanh_thu": st.column_config.NumberColumn(format="%,.0f"),
+                        "Gia_von": st.column_config.NumberColumn(format="%,.0f"),
+                        "Loi_nhuan": st.column_config.NumberColumn(format="%,.0f"),
+                        "Tỷ trọng DT (%)": st.column_config.NumberColumn(format="%.1f%%"),
+                        "Biên LN (%)": st.column_config.NumberColumn(format="%.1f%%"),
+                    },
                     use_container_width=True,
+                    hide_index=True,
                     height=320
                 )
             with b_col2:
                 st.markdown("#### 📋 Chi tiết phân cấp Nhóm 2 → Nhóm 1 (Nhóm con)")
                 st.dataframe(
-                    df_hierarchy.style.format({
-                        "So_luong": "{:,.2f}", "Doanh_thu": "{:,.0f}",
-                        "Gia_von": "{:,.0f}", "Loi_nhuan": "{:,.0f}",
-                        "Tỷ trọng DT (%)": "{:.1f}%", "Biên LN (%)": "{:.1f}%"
-                    }),
+                    df_hierarchy,
+                    column_config={
+                        "So_luong": st.column_config.NumberColumn(format="%.2f"),
+                        "Doanh_thu": st.column_config.NumberColumn(format="%,.0f"),
+                        "Gia_von": st.column_config.NumberColumn(format="%,.0f"),
+                        "Loi_nhuan": st.column_config.NumberColumn(format="%,.0f"),
+                        "Tỷ trọng DT (%)": st.column_config.NumberColumn(format="%.1f%%"),
+                        "Biên LN (%)": st.column_config.NumberColumn(format="%.1f%%"),
+                    },
                     use_container_width=True,
+                    hide_index=True,
                     height=320
                 )
 
@@ -773,29 +810,38 @@ if view_mode == "🗂️ Phân tích theo Nhóm Hàng (N2 → N1 → SKU)":
             with nb_col1:
                 st.markdown("#### 📌 Tổng hợp theo Nhóm 1")
                 st.dataframe(
-                    df_n1_summary.style.format({
-                        "So_luong": "{:,.2f}", "Doanh_thu": "{:,.0f}",
-                        "Gia_von": "{:,.0f}", "Loi_nhuan": "{:,.0f}",
-                        "Tỷ trọng DT (%)": "{:.1f}%", "Biên LN (%)": "{:.1f}%"
-                    }),
+                    df_n1_summary,
+                    column_config={
+                        "So_luong": st.column_config.NumberColumn(format="%.2f"),
+                        "Doanh_thu": st.column_config.NumberColumn(format="%,.0f"),
+                        "Gia_von": st.column_config.NumberColumn(format="%,.0f"),
+                        "Loi_nhuan": st.column_config.NumberColumn(format="%,.0f"),
+                        "Tỷ trọng DT (%)": st.column_config.NumberColumn(format="%.1f%%"),
+                        "Biên LN (%)": st.column_config.NumberColumn(format="%.1f%%"),
+                    },
                     use_container_width=True,
+                    hide_index=True,
                     height=340
                 )
             with nb_col2:
                 st.markdown("#### 📋 Chi tiết phân cấp Nhóm 1 → SKU")
                 cols_n1_sku_tbl = ["Nhóm1", "Mã hàng hóa", "Tên hàng hóa", "Đơn vị tính", "So_luong", "Doanh_thu", "Loi_nhuan", "Tỷ trọng DT (%)", "Biên LN (%)"]
                 st.dataframe(
-                    df_n1_sku_hier[cols_n1_sku_tbl].style.format({
-                        "So_luong": "{:,.2f}", "Doanh_thu": "{:,.0f}",
-                        "Loi_nhuan": "{:,.0f}", "Tỷ trọng DT (%)": "{:.1f}%",
-                        "Biên LN (%)": "{:.1f}%"
-                    }),
+                    df_n1_sku_hier[cols_n1_sku_tbl],
+                    column_config={
+                        "So_luong": st.column_config.NumberColumn(format="%.2f"),
+                        "Doanh_thu": st.column_config.NumberColumn(format="%,.0f"),
+                        "Loi_nhuan": st.column_config.NumberColumn(format="%,.0f"),
+                        "Tỷ trọng DT (%)": st.column_config.NumberColumn(format="%.1f%%"),
+                        "Biên LN (%)": st.column_config.NumberColumn(format="%.1f%%"),
+                    },
                     use_container_width=True,
+                    hide_index=True,
                     height=340
                 )
 
 # ==============================================================================
-# CHẾ ĐỘ 2: PHÂN TÍCH THEO BRAND (N2 -> BRAND -> SKU) - GIAO DIỆN Y CHANG
+# CHẾ ĐỘ 2: PHÂN TÍCH THEO BRAND (N2 -> BRAND -> SKU)
 # ==============================================================================
 elif view_mode == "🏷️ Phân tích theo Brand (N2 → Brand → SKU)":
     tab_grp_br, tab_br_sku, tab1, tab2, tab3, tab4, tab5 = st.tabs([
@@ -865,7 +911,6 @@ elif view_mode == "🏷️ Phân tích theo Brand (N2 → Brand → SKU)":
 
             g_col1, g_col2 = st.columns([1.1, 1.2])
             with g_col1:
-                # Gom các Brand ngoài Top 15 mỗi Nhóm 2 thành nhóm "Brand khác (...)" để giữ nguyên 100% tổng Nhóm 2
                 df_sun_raw = df_br_hierarchy[df_br_hierarchy[br_col] > 0].copy()
                 if not df_sun_raw.empty:
                     df_sun_raw["_rank_in_n2"] = df_sun_raw.groupby("Nhóm2")[br_col].rank(ascending=False, method="first")
@@ -964,23 +1009,33 @@ elif view_mode == "🏷️ Phân tích theo Brand (N2 → Brand → SKU)":
             with b_col1:
                 st.markdown("#### 📌 Tổng hợp theo Nhóm 2 (Ngành hàng cha)")
                 st.dataframe(
-                    df_nhom2_br_sum.style.format({
-                        "So_luong": "{:,.2f}", "Doanh_thu": "{:,.0f}",
-                        "Gia_von": "{:,.0f}", "Loi_nhuan": "{:,.0f}",
-                        "Tỷ trọng DT (%)": "{:.1f}%", "Biên LN (%)": "{:.1f}%"
-                    }),
+                    df_nhom2_br_sum,
+                    column_config={
+                        "So_luong": st.column_config.NumberColumn(format="%.2f"),
+                        "Doanh_thu": st.column_config.NumberColumn(format="%,.0f"),
+                        "Gia_von": st.column_config.NumberColumn(format="%,.0f"),
+                        "Loi_nhuan": st.column_config.NumberColumn(format="%,.0f"),
+                        "Tỷ trọng DT (%)": st.column_config.NumberColumn(format="%.1f%%"),
+                        "Biên LN (%)": st.column_config.NumberColumn(format="%.1f%%"),
+                    },
                     use_container_width=True,
+                    hide_index=True,
                     height=320
                 )
             with b_col2:
                 st.markdown("#### 📋 Chi tiết phân cấp Nhóm 2 → Brand (Thương hiệu con)")
                 st.dataframe(
-                    df_br_hierarchy.style.format({
-                        "So_luong": "{:,.2f}", "Doanh_thu": "{:,.0f}",
-                        "Gia_von": "{:,.0f}", "Loi_nhuan": "{:,.0f}",
-                        "Tỷ trọng DT (%)": "{:.1f}%", "Biên LN (%)": "{:.1f}%"
-                    }),
+                    df_br_hierarchy,
+                    column_config={
+                        "So_luong": st.column_config.NumberColumn(format="%.2f"),
+                        "Doanh_thu": st.column_config.NumberColumn(format="%,.0f"),
+                        "Gia_von": st.column_config.NumberColumn(format="%,.0f"),
+                        "Loi_nhuan": st.column_config.NumberColumn(format="%,.0f"),
+                        "Tỷ trọng DT (%)": st.column_config.NumberColumn(format="%.1f%%"),
+                        "Biên LN (%)": st.column_config.NumberColumn(format="%.1f%%"),
+                    },
                     use_container_width=True,
+                    hide_index=True,
                     height=320
                 )
 
@@ -1159,24 +1214,33 @@ elif view_mode == "🏷️ Phân tích theo Brand (N2 → Brand → SKU)":
             with nb_col1:
                 st.markdown("#### 📌 Tổng hợp theo Brand")
                 st.dataframe(
-                    df_br_summary.style.format({
-                        "So_luong": "{:,.2f}", "Doanh_thu": "{:,.0f}",
-                        "Gia_von": "{:,.0f}", "Loi_nhuan": "{:,.0f}",
-                        "Tỷ trọng DT (%)": "{:.1f}%", "Biên LN (%)": "{:.1f}%"
-                    }),
+                    df_br_summary,
+                    column_config={
+                        "So_luong": st.column_config.NumberColumn(format="%.2f"),
+                        "Doanh_thu": st.column_config.NumberColumn(format="%,.0f"),
+                        "Gia_von": st.column_config.NumberColumn(format="%,.0f"),
+                        "Loi_nhuan": st.column_config.NumberColumn(format="%,.0f"),
+                        "Tỷ trọng DT (%)": st.column_config.NumberColumn(format="%.1f%%"),
+                        "Biên LN (%)": st.column_config.NumberColumn(format="%.1f%%"),
+                    },
                     use_container_width=True,
+                    hide_index=True,
                     height=340
                 )
             with nb_col2:
                 st.markdown("#### 📋 Chi tiết phân cấp Brand → SKU")
                 cols_br_sku_tbl = ["Brand", "Mã hàng hóa", "Tên hàng hóa", "Đơn vị tính", "So_luong", "Doanh_thu", "Loi_nhuan", "Tỷ trọng DT (%)", "Biên LN (%)"]
                 st.dataframe(
-                    df_br_sku_hier[cols_br_sku_tbl].style.format({
-                        "So_luong": "{:,.2f}", "Doanh_thu": "{:,.0f}",
-                        "Loi_nhuan": "{:,.0f}", "Tỷ trọng DT (%)": "{:.1f}%",
-                        "Biên LN (%)": "{:.1f}%"
-                    }),
+                    df_br_sku_hier[cols_br_sku_tbl],
+                    column_config={
+                        "So_luong": st.column_config.NumberColumn(format="%.2f"),
+                        "Doanh_thu": st.column_config.NumberColumn(format="%,.0f"),
+                        "Loi_nhuan": st.column_config.NumberColumn(format="%,.0f"),
+                        "Tỷ trọng DT (%)": st.column_config.NumberColumn(format="%.1f%%"),
+                        "Biên LN (%)": st.column_config.NumberColumn(format="%.1f%%"),
+                    },
                     use_container_width=True,
+                    hide_index=True,
                     height=340
                 )
 
@@ -1252,7 +1316,6 @@ else:
 
             g_col1, g_col2 = st.columns([1.1, 1.2])
             with g_col1:
-                # Gom các Nhà cung cấp ngoài Top 15 mỗi Nhóm 2 thành nhóm chung để giữ nguyên 100% tổng Nhóm 2
                 df_sun_ncc_raw = df_ncc_hierarchy[df_ncc_hierarchy[ncc_col] > 0].copy()
                 if not df_sun_ncc_raw.empty:
                     df_sun_ncc_raw["_rank_in_n2"] = df_sun_ncc_raw.groupby("Nhóm2")[ncc_col].rank(ascending=False, method="first")
@@ -1353,23 +1416,33 @@ else:
             with b_col1:
                 st.markdown("#### 📌 Tổng hợp theo Nhóm 2 (Ngành hàng cha)")
                 st.dataframe(
-                    df_nhom2_ncc_sum.style.format({
-                        "So_luong": "{:,.2f}", "Doanh_thu": "{:,.0f}",
-                        "Gia_von": "{:,.0f}", "Loi_nhuan": "{:,.0f}",
-                        "Tỷ trọng DT (%)": "{:.1f}%", "Biên LN (%)": "{:.1f}%"
-                    }),
+                    df_nhom2_ncc_sum,
+                    column_config={
+                        "So_luong": st.column_config.NumberColumn(format="%.2f"),
+                        "Doanh_thu": st.column_config.NumberColumn(format="%,.0f"),
+                        "Gia_von": st.column_config.NumberColumn(format="%,.0f"),
+                        "Loi_nhuan": st.column_config.NumberColumn(format="%,.0f"),
+                        "Tỷ trọng DT (%)": st.column_config.NumberColumn(format="%.1f%%"),
+                        "Biên LN (%)": st.column_config.NumberColumn(format="%.1f%%"),
+                    },
                     use_container_width=True,
+                    hide_index=True,
                     height=320
                 )
             with b_col2:
                 st.markdown("#### 📋 Chi tiết phân cấp Nhóm 2 → Nhà cung cấp (Con)")
                 st.dataframe(
-                    df_ncc_hierarchy.style.format({
-                        "So_luong": "{:,.2f}", "Doanh_thu": "{:,.0f}",
-                        "Gia_von": "{:,.0f}", "Loi_nhuan": "{:,.0f}",
-                        "Tỷ trọng DT (%)": "{:.1f}%", "Biên LN (%)": "{:.1f}%"
-                    }),
+                    df_ncc_hierarchy,
+                    column_config={
+                        "So_luong": st.column_config.NumberColumn(format="%.2f"),
+                        "Doanh_thu": st.column_config.NumberColumn(format="%,.0f"),
+                        "Gia_von": st.column_config.NumberColumn(format="%,.0f"),
+                        "Loi_nhuan": st.column_config.NumberColumn(format="%,.0f"),
+                        "Tỷ trọng DT (%)": st.column_config.NumberColumn(format="%.1f%%"),
+                        "Biên LN (%)": st.column_config.NumberColumn(format="%.1f%%"),
+                    },
                     use_container_width=True,
+                    hide_index=True,
                     height=320
                 )
 
@@ -1549,24 +1622,33 @@ else:
             with nb_col1:
                 st.markdown("#### 📌 Tổng hợp theo Nhà cung cấp")
                 st.dataframe(
-                    df_ncc_summary.style.format({
-                        "So_luong": "{:,.2f}", "Doanh_thu": "{:,.0f}",
-                        "Gia_von": "{:,.0f}", "Loi_nhuan": "{:,.0f}",
-                        "Tỷ trọng DT (%)": "{:.1f}%", "Biên LN (%)": "{:.1f}%"
-                    }),
+                    df_ncc_summary,
+                    column_config={
+                        "So_luong": st.column_config.NumberColumn(format="%.2f"),
+                        "Doanh_thu": st.column_config.NumberColumn(format="%,.0f"),
+                        "Gia_von": st.column_config.NumberColumn(format="%,.0f"),
+                        "Loi_nhuan": st.column_config.NumberColumn(format="%,.0f"),
+                        "Tỷ trọng DT (%)": st.column_config.NumberColumn(format="%.1f%%"),
+                        "Biên LN (%)": st.column_config.NumberColumn(format="%.1f%%"),
+                    },
                     use_container_width=True,
+                    hide_index=True,
                     height=340
                 )
             with nb_col2:
                 st.markdown("#### 📋 Chi tiết phân cấp Nhà cung cấp → SKU")
                 cols_ncc_sku_tbl = ["Nhà cung cấp", "Mã hàng hóa", "Tên hàng hóa", "Đơn vị tính", "So_luong", "Doanh_thu", "Loi_nhuan", "Tỷ trọng DT (%)", "Biên LN (%)"]
                 st.dataframe(
-                    df_ncc_sku_hier[cols_ncc_sku_tbl].style.format({
-                        "So_luong": "{:,.2f}", "Doanh_thu": "{:,.0f}",
-                        "Loi_nhuan": "{:,.0f}", "Tỷ trọng DT (%)": "{:.1f}%",
-                        "Biên LN (%)": "{:.1f}%"
-                    }),
+                    df_ncc_sku_hier[cols_ncc_sku_tbl],
+                    column_config={
+                        "So_luong": st.column_config.NumberColumn(format="%.2f"),
+                        "Doanh_thu": st.column_config.NumberColumn(format="%,.0f"),
+                        "Loi_nhuan": st.column_config.NumberColumn(format="%,.0f"),
+                        "Tỷ trọng DT (%)": st.column_config.NumberColumn(format="%.1f%%"),
+                        "Biên LN (%)": st.column_config.NumberColumn(format="%.1f%%"),
+                    },
                     use_container_width=True,
+                    hide_index=True,
                     height=340
                 )
 
@@ -1595,11 +1677,16 @@ with tab1:
     df_daily_show = df_daily.drop(columns=["Ngày_dt"]).copy()
     df_daily_show["Biên LN (%)"] = (df_daily_show["Loi_nhuan"] / df_daily_show["Doanh_thu"] * 100).where(df_daily_show["Doanh_thu"] > 0, 0)
     st.dataframe(
-        df_daily_show.style.format({
-            "Doanh_thu": "{:,.0f}", "Loi_nhuan": "{:,.0f}", "Gia_von": "{:,.0f}",
-            "So_luong": "{:,.2f}", "Biên LN (%)": "{:.1f}%"
-        }),
-        use_container_width=True
+        df_daily_show,
+        column_config={
+            "Doanh_thu": st.column_config.NumberColumn(format="%,.0f"),
+            "Loi_nhuan": st.column_config.NumberColumn(format="%,.0f"),
+            "Gia_von": st.column_config.NumberColumn(format="%,.0f"),
+            "So_luong": st.column_config.NumberColumn(format="%.2f"),
+            "Biên LN (%)": st.column_config.NumberColumn(format="%.1f%%"),
+        },
+        use_container_width=True,
+        hide_index=True
     )
 
 with tab2:
@@ -1675,11 +1762,16 @@ with tab3:
     df_prod_show = df_prod.sort_values("Doanh_thu", ascending=False).copy()
     df_prod_show["Biên LN (%)"] = (df_prod_show["Loi_nhuan"] / df_prod_show["Doanh_thu"] * 100).where(df_prod_show["Doanh_thu"] > 0, 0)
     st.dataframe(
-        df_prod_show.style.format({
-            "So_luong": "{:,.2f}", "Doanh_thu": "{:,.0f}",
-            "Gia_von": "{:,.0f}", "Loi_nhuan": "{:,.0f}", "Biên LN (%)": "{:.1f}%"
-        }),
-        use_container_width=True
+        df_prod_show,
+        column_config={
+            "So_luong": st.column_config.NumberColumn(format="%.2f"),
+            "Doanh_thu": st.column_config.NumberColumn(format="%,.0f"),
+            "Gia_von": st.column_config.NumberColumn(format="%,.0f"),
+            "Loi_nhuan": st.column_config.NumberColumn(format="%,.0f"),
+            "Biên LN (%)": st.column_config.NumberColumn(format="%.1f%%"),
+        },
+        use_container_width=True,
+        hide_index=True
     )
 
 with tab4:
@@ -1691,8 +1783,15 @@ with tab4:
         else:
             cols_w = ["Ngày hiển thị", "Nhóm2", "Nhóm1", "Brand", "Nhà cung cấp", "Mã đơn hàng eShop", "Mã hàng hóa", "Tên hàng hóa", "Số lượng", "Doanh thu", "Giá xuất kho", "Lợi nhuận"]
             st.dataframe(
-                df_loss[cols_w].style.format({"Số lượng": "{:,.2f}", "Doanh thu": "{:,.0f}", "Giá xuất kho": "{:,.0f}", "Lợi nhuận": "{:,.0f}"}),
-                use_container_width=True
+                df_loss[cols_w],
+                column_config={
+                    "Số lượng": st.column_config.NumberColumn(format="%.2f"),
+                    "Doanh thu": st.column_config.NumberColumn(format="%,.0f"),
+                    "Giá xuất kho": st.column_config.NumberColumn(format="%,.0f"),
+                    "Lợi nhuận": st.column_config.NumberColumn(format="%,.0f"),
+                },
+                use_container_width=True,
+                hide_index=True
             )
 
     with c_warn2:
@@ -1702,8 +1801,13 @@ with tab4:
         else:
             cols_z = ["Ngày hiển thị", "Nhóm2", "Nhóm1", "Brand", "Nhà cung cấp", "Mã đơn hàng eShop", "Mã hàng hóa", "Tên hàng hóa", "Số lượng", "Doanh thu"]
             st.dataframe(
-                df_zero_cost[cols_z].style.format({"Số lượng": "{:,.2f}", "Doanh thu": "{:,.0f}"}),
-                use_container_width=True
+                df_zero_cost[cols_z],
+                column_config={
+                    "Số lượng": st.column_config.NumberColumn(format="%.2f"),
+                    "Doanh thu": st.column_config.NumberColumn(format="%,.0f"),
+                },
+                use_container_width=True,
+                hide_index=True
             )
 
 with tab5:
@@ -1714,12 +1818,17 @@ with tab5:
         "Đơn giá trước thuế", "Doanh thu", "Thuế GTGT", "Giá xuất kho", "Lợi nhuận", "Nguồn file"
     ]
     st.dataframe(
-        df_filtered[display_cols].style.format({
-            "Số lượng": "{:,.2f}", "Đơn giá trước thuế": "{:,.0f}",
-            "Doanh thu": "{:,.0f}", "Thuế GTGT": "{:,.0f}",
-            "Giá xuất kho": "{:,.0f}", "Lợi nhuận": "{:,.0f}"
-        }),
+        df_filtered[display_cols],
+        column_config={
+            "Số lượng": st.column_config.NumberColumn(format="%.2f"),
+            "Đơn giá trước thuế": st.column_config.NumberColumn(format="%,.0f"),
+            "Doanh thu": st.column_config.NumberColumn(format="%,.0f"),
+            "Thuế GTGT": st.column_config.NumberColumn(format="%,.0f"),
+            "Giá xuất kho": st.column_config.NumberColumn(format="%,.0f"),
+            "Lợi nhuận": st.column_config.NumberColumn(format="%,.0f"),
+        },
         use_container_width=True,
+        hide_index=True,
         height=420
     )
 
