@@ -637,7 +637,7 @@ if view_mode == "🗂️ Phân tích theo Nhóm Hàng (N2 → N1 → SKU)":
         with c_n1s_3:
             max_sku_per_n1 = st.slider(
                 "Số SKU tối đa mỗi Nhóm 1 trên vòng tròn:",
-                min_value=5, max_value=30, value=12, step=1,
+                min_value=5, max_value=50, value=12, step=1,
                 key="max_sku_n1"
             )
 
