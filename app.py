@@ -1085,7 +1085,7 @@ st.markdown("### 🛒 Kênh E-Com")
 render_channel_kpis(df_ecom, "E-Com")
 c_btn_e, _ = st.columns([1.6, 4.4])
 with c_btn_e:
-    label_ecom = "Đóng (thu gọn)" if st.session_state.open_channel_module == "ecom" else "▶️ Xem biểu đồ"
+    label_ecom = "Đóng (thu gọn)" if st.session_state.open_channel_module == "ecom" else "Xem biểu đồ"
     if st.button(label_ecom, key="btn_open_ecom", use_container_width=True):
         st.session_state.open_channel_module = None if st.session_state.open_channel_module == "ecom" else "ecom"
         st.rerun()
