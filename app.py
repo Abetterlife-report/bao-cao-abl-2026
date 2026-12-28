@@ -769,7 +769,4 @@ with tab5:
     display_cols = [
         "Ngày hiển thị", "Nhóm2", "Nhóm1", "Nhà cung cấp", "Mã đơn hàng eShop", "Số hóa đơn",
         "Mã hàng hóa", "Tên hàng hóa", "Đơn vị tính", "Số lượng",
-        "Đơn giá trước thuế", "Doanh thu", "Thuế GTGT", "Giá xuất kho", "Lợi nhuận", "Nguồn file"
-    ]
-    st.dataframe(df_filtered[display_cols], use_container_width=True, hide_index=True, height=420)
-```[cite: 1, 7, 8]
+        "Đơn giá trước thuế", "Doanh thu", "Thuế GTGT", "Giá xuất kho", "Lợi nhuận", "Nguồn file"]
