@@ -1186,7 +1186,12 @@ df_store = df_filtered[df_filtered["Kenh_ban_hien_thi"] == "Cửa hàng"].copy()
 df_ecom = df_filtered[df_filtered["Kenh_ban_hien_thi"] == "E-Com"].copy()
 
 # 1) Khối KPI Cửa hàng
-st.markdown('<div class="ag-channel-header"><span>🏪 Kênh Cửa hàng</span><span>Đang xem' if st.session_state.open_channel_module == "store" else '<span>Chờ chọn</span>'}</div>', unsafe_allow_html=True)
+# 1) Khối KPI Cửa hàng
+store_status = "<span>Đang xem</span>" if st.session_state.open_channel_module == "store" else "<span>Chờ chọn</span>"
+st.markdown(
+    f'<div class="ag-channel-header"><span>🏪 Kênh Cửa hàng</span>{store_status}</div>',
+    unsafe_allow_html=True,
+)
 render_channel_kpis(df_store, "Cửa hàng")
 c_btn_s, _ = st.columns([1.8, 4.2])
 with c_btn_s:
@@ -1196,7 +1201,11 @@ with c_btn_s:
         st.rerun()
 
 # 2) Khối KPI E-Com nằm ngay dưới Cửa hàng (không bị đẩy xuống khi mở biểu đồ Cửa hàng)
-st.markdown('<div class="ag-channel-header"><span>🛒 Kênh E-Com</span><span>Đang xem' if st.session_state.open_channel_module == "ecom" else '<span>Chờ chọn</span>'}</div>', unsafe_allow_html=True)
+ecom_status = "<span>Đang xem</span>" if st.session_state.open_channel_module == "ecom" else "<span>Chờ chọn</span>"
+st.markdown(
+    f'<div class="ag-channel-header"><span>🛒 Kênh E-Com</span>{ecom_status}</div>',
+    unsafe_allow_html=True,
+)
 render_channel_kpis(df_ecom, "E-Com")
 c_btn_e, _ = st.columns([1.8, 4.2])
 with c_btn_e:
