@@ -1054,13 +1054,12 @@ def render_channel_dashboard(df_channel: pd.DataFrame, channel_key: str, channel
             st.dataframe(df_channel[cols_exist], use_container_width=True, hide_index=True, height=420, key=f"ncc_tab5_tbl_{channel_key}")
 
 
-# --- PHẦN 2: TÁCH 2 MODULE LỚN THEO KÊNH BÁN (CỬA HÀNG & E-COM) ---
-tab_store, tab_ecom = st.tabs(["🏪 Cửa hàng", "🛒 E-Com"])
+# --- PHẦN 2: TÁCH 2 MODULE LỚN THEO CHIỀU DỌC (CỬA HÀNG Ở TRÊN, E-COM Ở DƯỚI) ---
+st.markdown("## 🏪 Kênh Cửa hàng")
+df_store = df_filtered[df_filtered["Kenh_ban_hien_thi"] == "Cửa hàng"].copy()
+render_channel_dashboard(df_store, channel_key="store", channel_title="Cửa hàng")
 
-with tab_store:
-    df_store = df_filtered[df_filtered["Kenh_ban_hien_thi"] == "Cửa hàng"].copy()
-    render_channel_dashboard(df_store, channel_key="store", channel_title="Cửa hàng")
-
-with tab_ecom:
-    df_ecom = df_filtered[df_filtered["Kenh_ban_hien_thi"] == "E-Com"].copy()
-    render_channel_dashboard(df_ecom, channel_key="ecom", channel_title="E-Com")
+st.markdown("---")
+st.markdown("## 🛒 Kênh E-Com")
+df_ecom = df_filtered[df_filtered["Kenh_ban_hien_thi"] == "E-Com"].copy()
+render_channel_dashboard(df_ecom, channel_key="ecom", channel_title="E-Com")
