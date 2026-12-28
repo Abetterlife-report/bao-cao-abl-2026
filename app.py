@@ -29,8 +29,6 @@ except ImportError:
 # 1. Cấu hình trang
 st.set_page_config(page_title="Báo Cáo Bán Hàng ABL 2026 (Update_App_v2)", page_icon="📊", layout="wide")
 
-
-
 # Giao diện xanh Agourmet + khung dữ liệu số (nền trắng có số / nền xám nhạt nếu rỗng)
 st.markdown(
     """
@@ -58,6 +56,26 @@ st.markdown(
         }
         [data-testid="stSidebar"] [data-baseweb="select"] span {
             color: #111827 !important;
+        }
+        [data-testid="stSidebar"] [data-testid="stDateInput"] input,
+        [data-testid="stSidebar"] [data-testid="stDateInput"] div[data-baseweb="input"],
+        [data-testid="stSidebar"] [data-testid="stDateInput"] div[data-baseweb="base-input"],
+        [data-testid="stSidebar"] [data-baseweb="datepicker"] input,
+        [data-testid="stSidebar"] [data-testid="stDateInput"] svg {
+            background-color: #FFFFFF !important;
+            color: #15803D !important;
+            fill: #15803D !important;
+            -webkit-text-fill-color: #15803D !important;
+            opacity: 1 !important;
+        }
+        [data-testid="stSidebar"] [data-testid="stDateInput"] input::placeholder {
+            color: #15803D !important;
+            -webkit-text-fill-color: #15803D !important;
+            opacity: 0.85 !important;
+        }
+        [data-baseweb="calendar"] *,
+        [data-baseweb="popover"] [role="dialog"] * {
+            color: #1F3A36 !important;
         }
         .ag-title-box {
             background: linear-gradient(90deg, #1F3A36 0%, #2B504A 100%);
@@ -1187,7 +1205,6 @@ if "open_channel_module" not in st.session_state:
 df_store = df_filtered[df_filtered["Kenh_ban_hien_thi"] == "Cửa hàng"].copy()
 df_ecom = df_filtered[df_filtered["Kenh_ban_hien_thi"] == "E-Com"].copy()
 
-# 1) Khối KPI Cửa hàng
 # 1) Khối KPI Cửa hàng
 store_status = "<span>Đang xem</span>" if st.session_state.open_channel_module == "store" else "<span>Chờ chọn</span>"
 st.markdown(
