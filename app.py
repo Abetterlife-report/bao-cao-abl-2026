@@ -189,7 +189,6 @@ def build_line_chart_with_sum(df_line, x_col, y_col, group_col, ordered_items, m
     fig.update_xaxes(type="category", categoryorder="array", categoryarray=master_ordered_days)
     return fig
 
-# Update
 def build_weekly_combo_chart(df_source, group_col, value_col, ordered_items, title, color_map=None):
     """Nâng cấp riêng vùng biểu đồ xu hướng: Cột theo tuần + Đường % tăng trưởng WoW trên trục phụ."""
     if df_source.empty or not ordered_items:
@@ -280,6 +279,144 @@ def build_weekly_combo_chart(df_source, group_col, value_col, ordered_items, tit
     fig.update_xaxes(type="category", categoryorder="array", categoryarray=ordered_week_labels)
     fig.update_yaxes(title_text=y1_title, secondary_y=False, gridcolor="#E5E7EB")
     fig.update_yaxes(title_text="Tăng trưởng (%)", secondary_y=True, showgrid=False)
+    return fig
+
+def build_n2_rev_profit_weekly_chart(df_n2, n2_name):
+    """Biểu đồ riêng cho từng ngành hàng Nhóm 2: Cột Doanh thu + Cột Lợi nhuận theo tuần & Đường % tăng trưởng DT (WoW)."""
+    if df_n2.empty:
+        return go.Figure()
+
+    src = df_n2.copy()
+    src["Week_Start"] = src["Ngày_dt"].dt.to_period("W-MON").apply(lambda p: p.start_time)
+    weeks_sorted = sorted(src["Week_Start"].dropna().unique().tolist())
+    if not weeks_sorted:
+        return go.Figure()
+
+    week_label_map = {
+        wk: f"Tuần {i + 1}<br>({wk.strftime('%d/%m')})"
+        for i, wk in enumerate(weeks_sorted)
+    }
+    ordered_week_labels = [week_label_map[wk] for wk in weeks_sorted]
+
+    wk_agg = (
+        src.groupby("Week_Start", as_index=False)
+        .agg(
+            Doanh_thu=("Doanh thu", "sum"),
+            Loi_nhuan=("Lợi nhuận", "sum")
+        )
+        .sort_values("Week_Start")
+    )
+    wk_agg["Week_Label"] = wk_agg["Week_Start"].map(week_label_map)
+    prev_rev = wk_agg["Doanh_thu"].shift(1)
+    wk_agg["Growth_Pct"] = (
+        (wk_agg["Doanh_thu"] - prev_rev) / prev_rev.abs() * 100
+    ).where(prev_rev.notna() & (prev_rev != 0), None)
+
+    fig = make_subplots(specs=[[{"secondary_y": True}]])
+
+    # Cột Doanh thu
+    fig.add_trace(
+        go.Bar(
+            x=wk_agg["Week_Label"],
+            y=wk_agg["Doanh_thu"],
+            name="Doanh thu (VNĐ)",
+            marker_color="#F97316",
+            hovertemplate="Doanh thu: <b>%{y:,.0f} đ</b><extra></extra>"
+        ),
+        secondary_y=False
+    )
+
+    # Cột Lợi nhuận
+    fig.add_trace(
+        go.Bar(
+            x=wk_agg["Week_Label"],
+            y=wk_agg["Loi_nhuan"],
+            name="Lợi nhuận (VNĐ)",
+            marker_color="#3B82F6",
+            hovertemplate="Lợi nhuận: <b>%{y:,.0f} đ</b><extra></extra>"
+        ),
+        secondary_y=False
+    )
+
+    # Đường % tăng trưởng Doanh thu so với tuần trước
+    fig.add_trace(
+        go.Scatter(
+            x=wk_agg["Week_Label"],
+            y=wk_agg["Growth_Pct"],
+            name="Tăng trưởng DT WoW (%)",
+            mode="lines+markers+text",
+            line=dict(color="#16A34A", width=2.8),
+            marker=dict(size=7, color="#16A34A"),
+            text=[f"{v:+.1f}%" if pd.notna(v) else "" for v in wk_agg["Growth_Pct"]],
+            textposition="top center",
+            textfont=dict(size=10, color="#14532D"),
+            hovertemplate="Tăng trưởng WoW: <b>%{y:+.1f}%</b><extra></extra>"
+        ),
+        secondary_y=True
+    )
+
+    total_rev_n2 = wk_agg["Doanh_thu"].sum()
+    total_prof_n2 = wk_agg["Loi_nhuan"].sum()
+    margin_n2 = (total_prof_n2 / total_rev_n2 * 100) if total_rev_n2 > 0 else 0
+
+    fig.update_layout(
+        title=f"{n2_name}  |  DT: {total_rev_n2:,.0f} đ  •  LN: {total_prof_n2:,.0f} đ ({margin_n2:.1f}%)",
+        barmode="group",
+        height=400,
+        hovermode="x unified",
+        legend=dict(orientation="h", yanchor="top", y=-0.22, xanchor="center", x=0.5),
+        margin=dict(t=55, l=45, r=45, b=85),
+        plot_bgcolor="rgba(0,0,0,0)"
+    )
+    fig.update_xaxes(type="category", categoryorder="array", categoryarray=ordered_week_labels)
+    fig.update_yaxes(title_text="VNĐ", secondary_y=False, gridcolor="#E5E7EB")
+    fig.update_yaxes(title_text="Tăng trưởng (%)", secondary_y=True, showgrid=False)
+    return fig
+
+def build_n2_rev_profit_daily_line_chart(df_n2, master_days_df, n2_name):
+    """Đồ thị đường theo ngày riêng cho 1 ngành hàng Nhóm 2: Doanh thu & Lợi nhuận."""
+    if df_n2.empty or master_days_df.empty:
+        return go.Figure()
+
+    daily_agg = df_n2.groupby(["Ngày_dt", "Ngày hiển thị"], as_index=False).agg(
+        Doanh_thu=("Doanh thu", "sum"),
+        Loi_nhuan=("Lợi nhuận", "sum")
+    )
+    merged = (
+        master_days_df.merge(daily_agg, on=["Ngày_dt", "Ngày hiển thị"], how="left")
+        .fillna({"Doanh_thu": 0, "Loi_nhuan": 0})
+        .sort_values("Ngày_dt")
+    )
+
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(
+        x=merged["Ngày hiển thị"],
+        y=merged["Doanh_thu"],
+        mode="lines+markers",
+        name=f"Doanh thu [{merged['Doanh_thu'].sum():,.0f}]",
+        line=dict(color="#F97316", width=2.4),
+        marker=dict(size=5),
+        hovertemplate="Doanh thu: <b>%{y:,.0f} đ</b><extra></extra>"
+    ))
+    fig.add_trace(go.Scatter(
+        x=merged["Ngày hiển thị"],
+        y=merged["Loi_nhuan"],
+        mode="lines+markers",
+        name=f"Lợi nhuận [{merged['Loi_nhuan'].sum():,.0f}]",
+        line=dict(color="#2563EB", width=2.4),
+        marker=dict(size=5),
+        hovertemplate="Lợi nhuận: <b>%{y:,.0f} đ</b><extra></extra>"
+    ))
+    fig.update_layout(
+        title=f"{n2_name} — Đường Doanh thu & Lợi nhuận theo ngày",
+        height=390,
+        xaxis_title="Ngày bán",
+        yaxis_title="VNĐ",
+        hovermode="x unified",
+        legend=dict(orientation="h", yanchor="top", y=-0.22, xanchor="center", x=0.5),
+        margin=dict(t=55, l=45, r=20, b=85)
+    )
+    fig.update_xaxes(type="category", categoryorder="array", categoryarray=merged["Ngày hiển thị"].tolist())
     return fig
 
 # 3. Tải dữ liệu trực tiếp từ Supabase SQL
@@ -558,55 +695,37 @@ if view_mode == "🗂️ Phân tích theo Nhóm Hàng (N2 → N1 → SKU)":
                 st.plotly_chart(fig_n1, use_container_width=True)
 
             st.markdown("---")
-            st.markdown(f"#### 📈 Xu Hướng Tăng/Giảm Theo Ngày Của Cấp Cha (Nhóm 2) & Cấp Con (Nhóm 1) — Theo {grp_metric_lbl}")
+            st.markdown("#### 📊 Doanh thu, Lợi nhuận & Tăng trưởng Riêng Từng Ngành Hàng Chính (Nhóm 2)")
 
-            df_grp_src["N1_Unique"] = df_grp_src["Nhóm1"] + " (" + df_grp_src["Nhóm2"].str[:1] + ")"
-            n1_line_rank = df_grp_src.groupby("N1_Unique")[grp_metric_lbl].sum().sort_values(ascending=False).index.tolist()
+            trend_style_n2 = st.radio(
+                "Kiểu biểu đồ xu hướng 4 nhóm A / B / C / D:",
+                ["Combo Cột Tuần (Doanh thu & Lợi nhuận + Đường % Tăng trưởng)", "Đồ thị đường theo ngày (Doanh thu & Lợi nhuận)"],
+                horizontal=True,
+                key="trend_style_n2"
+            )
 
-            c_mode1, c_mode2 = st.columns([1.4, 2.2])
-            with c_mode1:
-                trend_style_n2 = st.radio(
-                    "Kiểu biểu đồ xu hướng:",
-                    ["Combo Cột Tuần + Tăng trưởng (mẫu mới)", "Đồ thị đường theo ngày (gốc)"],
-                    horizontal=True,
-                    key="trend_style_n2"
-                )
-            with c_mode2:
-                picked_n1_lines = st.multiselect(
-                    "Chọn các Nhóm 1 (Con) hiển thị bên phải (mặc định Top 8):",
-                    options=n1_line_rank,
-                    default=n1_line_rank[:8],
-                    key="picked_n1_lines"
-                )
+            target_n2_groups = [
+                "A: Thực phẩm khô & Gia vị",
+                "B: Đồ uống, Sữa & Bánh kẹo",
+                "C: Thực phẩm tươi sống & Đồ mát",
+                "D: Gia dụng & Hóa phẩm",
+            ]
+            # Lấy theo thứ tự A, B, C, D trước; nếu có thêm nhóm khác thì vẫn hiển thị sau
+            existing_n2 = sorted(df_grp_src["Nhóm2"].dropna().unique().tolist())
+            ordered_n2_show = [g for g in target_n2_groups if g in existing_n2] + [
+                g for g in existing_n2 if g not in target_n2_groups
+            ]
 
-            n2_list = sorted(df_grp_src["Nhóm2"].unique().tolist())
-            active_n1_lines = picked_n1_lines if picked_n1_lines else n1_line_rank[:8]
-
-            line_col1, line_col2 = st.columns(2)
-            if trend_style_n2.startswith("Combo"):
-                with line_col1:
-                    st.plotly_chart(
-                        build_weekly_combo_chart(df_grp_src, "Nhóm2", grp_col, n2_list, f"1. Cấp Cha (Nhóm 2) — {grp_metric_lbl} & Tăng trưởng Tuần", GLOBAL_COLOR_MAP),
-                        use_container_width=True
-                    )
-                with line_col2:
-                    st.plotly_chart(
-                        build_weekly_combo_chart(df_grp_src, "N1_Unique", grp_col, active_n1_lines, f"2. Cấp Con (Nhóm 1) — {grp_metric_lbl} & Tăng trưởng Tuần", GLOBAL_COLOR_MAP),
-                        use_container_width=True
-                    )
-            else:
-                with line_col1:
-                    df_n2_line = build_complete_daily_series(df_grp_src, MASTER_DAYS_DF, "Nhóm2", n2_list, grp_metric_lbl)
-                    st.plotly_chart(
-                        build_line_chart_with_sum(df_n2_line, "Ngày hiển thị", grp_metric_lbl, "Nhóm2", n2_list, MASTER_ORDERED_DAYS, f"1. Đồ Thị Đường Cấp Cha (Nhóm 2) — {grp_metric_lbl}", "Nhóm 2 (Cha)", GLOBAL_COLOR_MAP, 2.8, 7),
-                        use_container_width=True
-                    )
-                with line_col2:
-                    df_n1_line = build_complete_daily_series(df_grp_src, MASTER_DAYS_DF, "N1_Unique", active_n1_lines, grp_metric_lbl)
-                    st.plotly_chart(
-                        build_line_chart_with_sum(df_n1_line, "Ngày hiển thị", grp_metric_lbl, "N1_Unique", active_n1_lines, MASTER_ORDERED_DAYS, f"2. Đồ Thị Đường Cấp Con (Nhóm 1) — {grp_metric_lbl}", "Nhóm 1 (Con)", GLOBAL_COLOR_MAP, 2.5, 7),
-                        use_container_width=True
-                    )
+            for row_start in range(0, len(ordered_n2_show), 2):
+                grid_cols = st.columns(2)
+                for col_idx, n2_name in enumerate(ordered_n2_show[row_start:row_start + 2]):
+                    with grid_cols[col_idx]:
+                        df_single_n2 = df_grp_src[df_grp_src["Nhóm2"] == n2_name].copy()
+                        if trend_style_n2.startswith("Combo"):
+                            fig_n2_card = build_n2_rev_profit_weekly_chart(df_single_n2, n2_name)
+                        else:
+                            fig_n2_card = build_n2_rev_profit_daily_line_chart(df_single_n2, MASTER_DAYS_DF, n2_name)
+                        st.plotly_chart(fig_n2_card, use_container_width=True)
 
             st.markdown("---")
             b_col1, b_col2 = st.columns([1, 1.3])
@@ -719,7 +838,7 @@ else:
     with tab_grp_ncc:
         st.subheader("🏭 Cơ Cấu & Xu Hướng Bán Hàng: Nhóm 2 (Cha) → Nhà cung cấp (Con)")
         ncc_metric_lbl = st.radio("Chọn chỉ số phân tích Nhà cung cấp:", ["Doanh thu", "Lợi nhuận", "Số lượng"], horizontal=True, key="ncc_metric")
-        ncc_col = {"Doanh thu": "Doanh_thu", "Lợi nhuận": "Loi_nhuan", "Số lượng": "So_luong"}[ncc_metric_lbl]
+        ncc_col = {"Doanh thu": "Doanh thu", "Lợi nhuận": "Lợi nhuận", "Số lượng": "Số lượng"}[ncc_metric_lbl]
         df_ncc_src = df_filtered[
             (~df_filtered["Nhóm2"].str.contains("Chưa phân", na=False)) &
             (~df_filtered["Nhà cung cấp"].str.contains("Chưa phân", na=False))
@@ -781,4 +900,6 @@ with tab5:
     display_cols = [
         "Ngày hiển thị", "Nhóm2", "Nhóm1", "Nhà cung cấp", "Mã đơn hàng eShop", "Số hóa đơn",
         "Mã hàng hóa", "Tên hàng hóa", "Đơn vị tính", "Số lượng",
-        "Đơn giá trước thuế", "Doanh thu", "Thuế GTGT", "Giá xuất kho", "Lợi nhuận", "Nguồn file"]
+        "Đơn giá trước thuế", "Doanh thu", "Thuế GTGT", "Giá xuất kho", "Lợi nhuận", "Nguồn file"
+    ]
+    st.dataframe(df_filtered[display_cols], use_container_width=True, hide_index=True, height=420)
