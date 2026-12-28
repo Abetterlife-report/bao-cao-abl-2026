@@ -47,52 +47,46 @@ st.markdown(
         [data-testid="stSidebar"] {
             background: linear-gradient(180deg, #1F3A36 0%, #172B28 100%);
         }
-        [data-testid="stSidebar"] * {
+        [data-testid="stSidebar"] label,
+        [data-testid="stSidebar"] h1,
+        [data-testid="stSidebar"] h2,
+        [data-testid="stSidebar"] h3,
+        [data-testid="stSidebar"] .stMarkdown p,
+        [data-testid="stSidebar"] .stCaption {
             color: #F3F6F5 !important;
         }
-        [data-testid="stSidebar"] input,
-        [data-testid="stSidebar"] [data-baseweb="select"] > div {
+        [data-testid="stSidebar"] .stButton > button,
+        [data-testid="stSidebar"] .stButton > button * {
             background-color: #FFFFFF !important;
-            color: #15803D !important;
-            -webkit-text-fill-color: #15803D !important;
-        }
-        [data-testid="stSidebar"] [data-baseweb="select"] span {
             color: #1F3A36 !important;
             -webkit-text-fill-color: #1F3A36 !important;
+            border-color: #C8A96A !important;
         }
-        /* Ép ô chọn ngày luôn nền trắng + chữ xanh lá (kể cả khi focus/bấm vào) */
-        [data-testid="stSidebar"] [data-testid="stDateInput"] > div,
-        [data-testid="stSidebar"] [data-testid="stDateInput"] [data-baseweb="input"],
-        [data-testid="stSidebar"] [data-testid="stDateInput"] [data-baseweb="base-input"] {
+        [data-testid="stSidebar"] [data-testid="stDateInput"],
+        [data-testid="stSidebar"] [data-testid="stDateInput"] *,
+        [data-testid="stSidebar"] [data-testid="stTextInput"] input,
+        [data-testid="stSidebar"] [data-baseweb="select"] > div,
+        [data-testid="stSidebar"] [data-baseweb="select"] span {
             background-color: #FFFFFF !important;
-            border-color: #15803D !important;
-            color: #15803D !important;
-        }
-        [data-testid="stSidebar"] [data-testid="stDateInput"] input,
-        [data-testid="stSidebar"] [data-testid="stDateInput"] input:focus,
-        [data-testid="stSidebar"] [data-testid="stDateInput"] input:active,
-        [data-testid="stSidebar"] [data-baseweb="datepicker"] input {
-            background-color: #FFFFFF !important;
-            color: #15803D !important;
-            -webkit-text-fill-color: #15803D !important;
-            caret-color: #15803D !important;
+            color: #1F3A36 !important;
+            -webkit-text-fill-color: #1F3A36 !important;
+            caret-color: #1F3A36 !important;
             opacity: 1 !important;
         }
-        [data-testid="stSidebar"] [data-testid="stDateInput"] input::selection {
-            background-color: #15803D !important;
-            color: #FFFFFF !important;
-            -webkit-text-fill-color: #FFFFFF !important;
+        [data-testid="stSidebar"] input::placeholder {
+            color: #1F3A36 !important;
+            -webkit-text-fill-color: #1F3A36 !important;
+            opacity: 0.7 !important;
         }
-        [data-testid="stSidebar"] [data-testid="stDateInput"] svg {
-            color: #15803D !important;
-            fill: #15803D !important;
+        [data-testid="stSidebar"] [data-testid="stDateInput"] svg,
+        [data-testid="stSidebar"] [data-testid="stDateInput"] svg * {
+            background-color: transparent !important;
+            color: #1F3A36 !important;
+            fill: #1F3A36 !important;
         }
-        /* Đổi highlight đỏ mặc định của lịch BaseWeb sang xanh Agourmet */
         [data-baseweb="calendar"],
-        [data-baseweb="popover"] [role="dialog"] {
-            background-color: #FFFFFF !important;
-        }
         [data-baseweb="calendar"] *,
+        [data-baseweb="popover"] [role="dialog"],
         [data-baseweb="popover"] [role="dialog"] * {
             color: #1F3A36 !important;
             -webkit-text-fill-color: #1F3A36 !important;
@@ -103,11 +97,9 @@ st.markdown(
             color: #FFFFFF !important;
             -webkit-text-fill-color: #FFFFFF !important;
         }
-        [data-testid="stSidebar"] [data-baseweb="tag"] {
-            background-color: #15803D !important;
-            color: #FFFFFF !important;
-        }
+        [data-testid="stSidebar"] [data-baseweb="tag"],
         [data-testid="stSidebar"] [data-baseweb="tag"] * {
+            background-color: #1F3A36 !important;
             color: #FFFFFF !important;
             -webkit-text-fill-color: #FFFFFF !important;
         }
@@ -1275,3 +1267,4 @@ if st.session_state.open_channel_module == "ecom":
 else:
     st.markdown('<div class="ag-channel-header"><span>📊 Biểu Đồ Chi Tiết — Kênh Cửa hàng</span></div>', unsafe_allow_html=True)
     render_channel_dashboard(df_store, channel_key="store", channel_title="Cửa hàng")
+```[cite: 18, 20, 21, 22]
