@@ -1267,4 +1267,4 @@ if st.session_state.open_channel_module == "ecom":
 else:
     st.markdown('<div class="ag-channel-header"><span>📊 Biểu Đồ Chi Tiết — Kênh Cửa hàng</span></div>', unsafe_allow_html=True)
     render_channel_dashboard(df_store, channel_key="store", channel_title="Cửa hàng")
-```[cite: 18, 20, 21, 22]
+
