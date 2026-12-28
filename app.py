@@ -586,18 +586,14 @@ k5.metric("📦 Tổng SL bán ra", f"{total_qty:,.2f}")
 st.markdown("---")
 
 
-def render_channel_dashboard(df_channel: pd.DataFrame, channel_key: str, channel_title: str):
-    """Render đầy đủ dashboard (giữ nguyên toàn bộ logic cũ) cho riêng 1 kênh bán."""
-    if df_channel.empty:
-        st.info(f"Không có dữ liệu giao dịch cho kênh **{channel_title}** theo bộ lọc hiện tại.")
-        return
-
-    c_rev = df_channel["Doanh thu"].sum()
-    c_profit = df_channel["Lợi nhuận"].sum()
-    c_margin = (c_profit / c_rev * 100) if c_rev > 0 else 0
-    c_orders = df_channel["Mã đơn hàng eShop"].nunique()
-    c_aov = c_rev / c_orders if c_orders > 0 else 0
-    c_qty = df_channel["Số lượng"].sum()
+def render_channel_kpis(df_channel: pd.DataFrame, channel_title: str):
+    """Hiển thị 5 thẻ KPI tổng quan của 1 kênh bán."""
+    c_rev = df_channel["Doanh thu"].sum() if not df_channel.empty else 0.0
+    c_profit = df_channel["Lợi nhuận"].sum() if not df_channel.empty else 0.0
+    c_margin = (c_profit / c_rev * 100) if c_rev > 0 else 0.0
+    c_orders = df_channel["Mã đơn hàng eShop"].nunique() if not df_channel.empty else 0
+    c_aov = (c_rev / c_orders) if c_orders > 0 else 0.0
+    c_qty = df_channel["Số lượng"].sum() if not df_channel.empty else 0.0
 
     ck1, ck2, ck3, ck4, ck5 = st.columns(5)
     ck1.metric(f"💰 DT {channel_title}", f"{c_rev:,.0f} đ")
@@ -605,6 +601,13 @@ def render_channel_dashboard(df_channel: pd.DataFrame, channel_key: str, channel
     ck3.metric("🧾 Đơn hàng", f"{c_orders:,} đơn")
     ck4.metric("🛒 AOV", f"{c_aov:,.0f} đ")
     ck5.metric("📦 SL bán ra", f"{c_qty:,.2f}")
+
+
+def render_channel_dashboard(df_channel: pd.DataFrame, channel_key: str, channel_title: str):
+    """Render phần chọn chế độ & tab phân tích chi tiết của 1 kênh bán."""
+    if df_channel.empty:
+        st.info(f"Không có dữ liệu giao dịch cho kênh **{channel_title}** theo bộ lọc hiện tại.")
+        return
 
     df_daily_raw = df_channel.groupby(["Ngày_dt", "Ngày hiển thị"], as_index=False).agg(
         Doanh_thu=("Doanh thu", "sum"),
@@ -1054,12 +1057,39 @@ def render_channel_dashboard(df_channel: pd.DataFrame, channel_key: str, channel
             st.dataframe(df_channel[cols_exist], use_container_width=True, hide_index=True, height=420, key=f"ncc_tab5_tbl_{channel_key}")
 
 
-# --- PHẦN 2: TÁCH 2 MODULE LỚN THEO CHIỀU DỌC (CỬA HÀNG Ở TRÊN, E-COM Ở DƯỚI) ---
-st.markdown("## 🏪 Kênh Cửa hàng")
+# --- PHẦN 2: KPI 2 KÊNH NẰM SÁT NHAU, NÚT MỞ MODULE NẰM NGAY TẠI TỪNG KÊNH ---
+if "open_channel_module" not in st.session_state:
+    st.session_state.open_channel_module = None
+
 df_store = df_filtered[df_filtered["Kenh_ban_hien_thi"] == "Cửa hàng"].copy()
-render_channel_dashboard(df_store, channel_key="store", channel_title="Cửa hàng")
+df_ecom = df_filtered[df_filtered["Kenh_ban_hien_thi"] == "E-Com"].copy()
+
+# Khối Cửa hàng
+st.markdown("### 🏪 Kênh Cửa hàng")
+render_channel_kpis(df_store, "Cửa hàng")
+c_btn_s, _ = st.columns([1.6, 4.4])
+with c_btn_s:
+    label_store = "🔽 Đóng module Cửa hàng" if st.session_state.open_channel_module == "store" else "▶️ Xem module Cửa hàng"
+    if st.button(label_store, key="btn_open_store", use_container_width=True):
+        st.session_state.open_channel_module = None if st.session_state.open_channel_module == "store" else "store"
+        st.rerun()
+
+if st.session_state.open_channel_module == "store":
+    st.markdown("---")
+    render_channel_dashboard(df_store, channel_key="store", channel_title="Cửa hàng")
 
 st.markdown("---")
-st.markdown("## 🛒 Kênh E-Com")
-df_ecom = df_filtered[df_filtered["Kenh_ban_hien_thi"] == "E-Com"].copy()
-render_channel_dashboard(df_ecom, channel_key="ecom", channel_title="E-Com")
+
+# Khối E-Com nằm ngay dưới Cửa hàng
+st.markdown("### 🛒 Kênh E-Com")
+render_channel_kpis(df_ecom, "E-Com")
+c_btn_e, _ = st.columns([1.6, 4.4])
+with c_btn_e:
+    label_ecom = "🔽 Đóng module E-Com" if st.session_state.open_channel_module == "ecom" else "▶️ Xem module E-Com"
+    if st.button(label_ecom, key="btn_open_ecom", use_container_width=True):
+        st.session_state.open_channel_module = None if st.session_state.open_channel_module == "ecom" else "ecom"
+        st.rerun()
+
+if st.session_state.open_channel_module == "ecom":
+    st.markdown("---")
+    render_channel_dashboard(df_ecom, channel_key="ecom", channel_title="E-Com")
