@@ -189,34 +189,46 @@ def build_line_chart_with_sum(df_line, x_col, y_col, group_col, ordered_items, m
     fig.update_xaxes(type="category", categoryorder="array", categoryarray=master_ordered_days)
     return fig
 
+# Update
 def build_weekly_combo_chart(df_source, group_col, value_col, ordered_items, title, color_map=None):
     """Nâng cấp riêng vùng biểu đồ xu hướng: Cột theo tuần + Đường % tăng trưởng WoW trên trục phụ."""
     if df_source.empty or not ordered_items:
+        return go.Figure()
+
+    col_alias = {
+        "Doanh_thu": "Doanh thu",
+        "Loi_nhuan": "Lợi nhuận",
+        "So_luong": "Số lượng",
+    }
+    actual_col = value_col if value_col in df_source.columns else col_alias.get(value_col, value_col)
+    if actual_col not in df_source.columns:
         return go.Figure()
 
     src = df_source[df_source[group_col].isin(ordered_items)].copy()
     src["Week_Start"] = src["Ngày_dt"].dt.to_period("W-MON").apply(lambda p: p.start_time)
 
     weeks_sorted = sorted(src["Week_Start"].dropna().unique().tolist())
+    if not weeks_sorted:
+        return go.Figure()
+
     week_label_map = {
         wk: f"Tuần {i + 1}<br>({wk.strftime('%d/%m')})"
         for i, wk in enumerate(weeks_sorted)
     }
     ordered_week_labels = [week_label_map[wk] for wk in weeks_sorted]
 
-    grouped = src.groupby(["Week_Start", group_col], as_index=False)[value_col].sum()
+    grouped = src.groupby(["Week_Start", group_col], as_index=False)[actual_col].sum()
     grouped["Week_Label"] = grouped["Week_Start"].map(week_label_map)
 
-    # Tính tổng theo tuần và % tăng trưởng so với tuần liền trước
     weekly_total = (
-        grouped.groupby("Week_Start", as_index=False)[value_col]
+        grouped.groupby("Week_Start", as_index=False)[actual_col]
         .sum()
         .sort_values("Week_Start")
     )
     weekly_total["Week_Label"] = weekly_total["Week_Start"].map(week_label_map)
-    prev_vals = weekly_total[value_col].shift(1)
+    prev_vals = weekly_total[actual_col].shift(1)
     weekly_total["Growth_Pct"] = (
-        (weekly_total[value_col] - prev_vals) / prev_vals.abs() * 100
+        (weekly_total[actual_col] - prev_vals) / prev_vals.abs() * 100
     ).where(prev_vals.notna() & (prev_vals != 0), None)
 
     fig = make_subplots(specs=[[{"secondary_y": True}]])
@@ -227,11 +239,11 @@ def build_weekly_combo_chart(df_source, group_col, value_col, ordered_items, tit
             continue
         color = color_map.get(item, MASTER_PALETTE[idx % len(MASTER_PALETTE)]) if color_map else MASTER_PALETTE[idx % len(MASTER_PALETTE)]
         short_name = item if len(str(item)) <= 28 else str(item)[:26] + "…"
-        fmt_val = ",.2f" if value_col == "So_luong" else ",.0f"
+        fmt_val = ",.2f" if actual_col == "Số lượng" else ",.0f"
         fig.add_trace(
             go.Bar(
                 x=sub["Week_Label"],
-                y=sub[value_col],
+                y=sub[actual_col],
                 name=short_name,
                 marker_color=color,
                 hovertemplate=f"{short_name}: <b>%{{y:{fmt_val}}}</b><extra></extra>"
@@ -255,7 +267,7 @@ def build_weekly_combo_chart(df_source, group_col, value_col, ordered_items, tit
         secondary_y=True
     )
 
-    y1_title = "Số lượng" if value_col == "So_luong" else ("Lợi nhuận (VNĐ)" if value_col == "Loi_nhuan" else "Doanh thu (VNĐ)")
+    y1_title = "Số lượng" if actual_col == "Số lượng" else ("Lợi nhuận (VNĐ)" if actual_col == "Lợi nhuận" else "Doanh thu (VNĐ)")
     fig.update_layout(
         title=title,
         barmode="group",
