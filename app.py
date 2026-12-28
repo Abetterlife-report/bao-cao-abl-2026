@@ -697,7 +697,7 @@ total_qty = df_filtered["Số lượng"].sum()
 has_total = not df_filtered.empty
 
 k1, k2, k3, k4, k5 = st.columns(5)
-render_kpi_card(k1, "💰 Doanh thu (trước thuế)", f"{total_rev:,.0f} đ", has_data=has_total)
+render_kpi_card(k1, "📈 Doanh thu (trước thuế)", f"{total_rev:,.0f} đ", has_data=has_total)
 render_kpi_card(k2, "📈 Lợi nhuận gộp", f"{total_profit:,.0f} đ", f"Biên LN: {margin_pct:.1f}%", has_data=has_total)
 render_kpi_card(k3, "🧾 Tổng số đơn hàng", f"{total_orders:,} đơn", has_data=has_total)
 render_kpi_card(k4, "🛒 Trung bình / Đơn (AOV)", f"{aov:,.0f} đ", has_data=has_total)
@@ -717,7 +717,7 @@ def render_channel_kpis(df_channel: pd.DataFrame, channel_title: str):
     c_qty = df_channel["Số lượng"].sum() if has_data else 0.0
 
     ck1, ck2, ck3, ck4, ck5 = st.columns(5)
-    render_kpi_card(ck1, f"💰 DT {channel_title}", f"{c_rev:,.0f} đ", has_data=has_data)
+    render_kpi_card(ck1, f"📈 DT {channel_title}", f"{c_rev:,.0f} đ", has_data=has_data)
     render_kpi_card(ck2, f"📈 LN {channel_title}", f"{c_profit:,.0f} đ", f"Biên LN: {c_margin:.1f}%" if has_data else "", has_data=has_data)
     render_kpi_card(ck3, "🧾 Đơn hàng", f"{c_orders:,} đơn", has_data=has_data)
     render_kpi_card(ck4, "🛒 AOV", f"{c_aov:,.0f} đ", has_data=has_data)
@@ -1195,7 +1195,7 @@ st.markdown(
 render_channel_kpis(df_store, "Cửa hàng")
 c_btn_s, _ = st.columns([1.8, 4.2])
 with c_btn_s:
-    label_store = "✅ Đang hiển thị biểu đồ Cửa hàng" if st.session_state.open_channel_module == "store" else "📊 Xem biểu đồ Cửa hàng"
+    label_store = "✅ Đang hiển thị" if st.session_state.open_channel_module == "store" else "📊 Xem biểu đồ "
     if st.button(label_store, key="btn_open_store", use_container_width=True):
         st.session_state.open_channel_module = "store"
         st.rerun()
@@ -1209,7 +1209,7 @@ st.markdown(
 render_channel_kpis(df_ecom, "E-Com")
 c_btn_e, _ = st.columns([1.8, 4.2])
 with c_btn_e:
-    label_ecom = "✅ Đang hiển thị biểu đồ E-Com" if st.session_state.open_channel_module == "ecom" else "📊 Xem biểu đồ E-Com"
+    label_ecom = "✅ Đang hiển thị" if st.session_state.open_channel_module == "ecom" else "📊 Xem biểu đồ"
     if st.button(label_ecom, key="btn_open_ecom", use_container_width=True):
         st.session_state.open_channel_module = "ecom"
         st.rerun()
@@ -1217,8 +1217,8 @@ with c_btn_e:
 # 3) Vùng module & biểu đồ của kênh đang chọn luôn nằm ở dưới cùng
 st.markdown("---")
 if st.session_state.open_channel_module == "ecom":
-    st.markdown('<div class="ag-channel-header"><span>📊 Module Biểu Đồ Chi Tiết — Kênh E-Com</span></div>', unsafe_allow_html=True)
+    st.markdown('<div class="ag-channel-header"><span>📊 Biểu Đồ Chi Tiết — Kênh E-Com</span></div>', unsafe_allow_html=True)
     render_channel_dashboard(df_ecom, channel_key="ecom", channel_title="E-Com")
 else:
-    st.markdown('<div class="ag-channel-header"><span>📊 Module Biểu Đồ Chi Tiết — Kênh Cửa hàng</span></div>', unsafe_allow_html=True)
+    st.markdown('<div class="ag-channel-header"><span>📊 Biểu Đồ Chi Tiết — Kênh Cửa hàng</span></div>', unsafe_allow_html=True)
     render_channel_dashboard(df_store, channel_key="store", channel_title="Cửa hàng")
