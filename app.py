@@ -1069,7 +1069,7 @@ st.markdown("### 🏪 Kênh Cửa hàng")
 render_channel_kpis(df_store, "Cửa hàng")
 c_btn_s, _ = st.columns([1.6, 4.4])
 with c_btn_s:
-    label_store = "🔽 Đóng module Cửa hàng" if st.session_state.open_channel_module == "store" else "▶️ Xem module Cửa hàng"
+    label_store = "🔽 Đóng module Cửa hàng" if st.session_state.open_channel_module == "store" else "Xem biểu đồ"
     if st.button(label_store, key="btn_open_store", use_container_width=True):
         st.session_state.open_channel_module = None if st.session_state.open_channel_module == "store" else "store"
         st.rerun()
