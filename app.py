@@ -28,7 +28,108 @@ except ImportError:
 
 # 1. Cấu hình trang
 st.set_page_config(page_title="Báo Cáo Bán Hàng ABL 2026 (Update_App_v2)", page_icon="📊", layout="wide")
-st.title("📊 Dashboard Phân Tích Bán Hàng & Cơ Cấu Nhóm Hàng - ABL")
+
+# Giao diện xanh Agourmet + khung dữ liệu số (nền trắng có số / nền xám nhạt nếu rỗng)
+st.markdown(
+    """
+    <style>
+        :root {
+            --ag-forest: #1F3A36;
+            --ag-forest-2: #2B504A;
+            --ag-gold: #C8A96A;
+            --ag-bg: #F6F8F7;
+            --ag-border: #D5DFDC;
+        }
+        .stApp {
+            background-color: var(--ag-bg);
+        }
+        [data-testid="stSidebar"] {
+            background: linear-gradient(180deg, #1F3A36 0%, #172B28 100%);
+        }
+        [data-testid="stSidebar"] * {
+            color: #F3F6F5 !important;
+        }
+        [data-testid="stSidebar"] input,
+        [data-testid="stSidebar"] [data-baseweb="select"] > div {
+            background-color: #FFFFFF !important;
+            color: #111827 !important;
+        }
+        [data-testid="stSidebar"] [data-baseweb="select"] span {
+            color: #111827 !important;
+        }
+        .ag-title-box {
+            background: linear-gradient(90deg, #1F3A36 0%, #2B504A 100%);
+            color: #FFFFFF;
+            padding: 16px 22px;
+            border-radius: 10px;
+            border-left: 6px solid #C8A96A;
+            margin-bottom: 14px;
+        }
+        .ag-title-box h1 {
+            margin: 0;
+            font-size: 1.65rem;
+            color: #FFFFFF;
+        }
+        .ag-channel-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background-color: #E8F0ED;
+            border: 1px solid #C2D4CE;
+            border-left: 5px solid #1F3A36;
+            border-radius: 8px;
+            padding: 8px 14px;
+            margin: 8px 0 10px 0;
+            font-weight: 700;
+            color: #1F3A36;
+            font-size: 1.1rem;
+        }
+        .ag-kpi-card {
+            border-radius: 8px;
+            padding: 12px 14px;
+            border: 1px solid #D1DBD7;
+            min-height: 92px;
+        }
+        .ag-kpi-has-data {
+            background-color: #FFFFFF;
+            box-shadow: 0 1px 2px rgba(31, 58, 54, 0.06);
+        }
+        .ag-kpi-empty {
+            background-color: #F3F4F6;
+            border-style: dashed;
+        }
+        .ag-kpi-label {
+            font-size: 0.82rem;
+            color: #4B5563;
+            margin-bottom: 4px;
+            font-weight: 600;
+        }
+        .ag-kpi-value {
+            font-size: 1.35rem;
+            font-weight: 700;
+            color: #1F3A36;
+            line-height: 1.25;
+        }
+        .ag-kpi-delta {
+            font-size: 0.78rem;
+            color: #15803D;
+            margin-top: 4px;
+            font-weight: 600;
+        }
+        .stButton > button {
+            border-radius: 8px;
+            border: 1px solid #1F3A36;
+            font-weight: 600;
+        }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+st.markdown(
+    '<div class="ag-title-box"><h1>📊 Dashboard Phân Tích Bán Hàng & Cơ Cấu Nhóm Hàng - ABL (Agourmet)</h1></div>',
+    unsafe_allow_html=True,
+)
 
 # 2. Khóa mật khẩu đăng nhập nội bộ
 if "authenticated" not in st.session_state:
@@ -43,22 +144,37 @@ if not st.session_state.authenticated:
         st.error("❌ Sai mật khẩu truy cập!")
     st.stop()
 
-# Bảng màu mở rộng 24 màu phân biệt rõ nét
+# Bảng màu mở rộng 24 màu phân biệt rõ nét (ưu tiên tông xanh Agourmet & hài hòa)
 MASTER_PALETTE = [
-    "#1F77B4", "#FF7F0E", "#2CA02C", "#D62728", "#9467BD",
-    "#8C564B", "#E377C2", "#17BECF", "#BCBD22", "#393B79",
-    "#E6550D", "#31A354", "#756BB1", "#636363", "#AD494A",
-    "#008080", "#E7298A", "#66A61E", "#E6AB02", "#A6761D",
-    "#1B9E77", "#D95F02", "#7570B3", "#B2182B"
+    "#1F3A36", "#2E7D32", "#C8A96A", "#0F766E", "#4D7C0F",
+    "#2563EB", "#D97706", "#0D9488", "#4F46E5", "#B45309",
+    "#15803D", "#0369A1", "#65A30D", "#7C3AED", "#C2410C",
+    "#047857", "#1D4ED8", "#A16207", "#0E7490", "#9333EA",
+    "#16A34A", "#0284C7", "#CA8A04", "#374151"
 ]
 
 NCC_PALETTE = [
-    "#0F766E", "#B45309", "#4338CA", "#BE185D", "#4D7C0F",
-    "#1D4ED8", "#C2410C", "#6D28D9", "#0369A1", "#A16207",
-    "#047857", "#9F1239", "#374151", "#7E22CE", "#0E7490",
-    "#B91C1C", "#15803D", "#1E40AF", "#C026D3", "#3F6212",
-    "#0284C7", "#EA580C", "#5B21B6", "#0D9488"
+    "#1F3A36", "#0F766E", "#C8A96A", "#15803D", "#3B82F6",
+    "#B45309", "#0D9488", "#4D7C0F", "#1D4ED8", "#D97706",
+    "#047857", "#0369A1", "#65A30D", "#0E7490", "#A16207",
+    "#16A34A", "#2563EB", "#CA8A04", "#0284C7", "#3F6212",
+    "#115E59", "#1E40AF", "#92400E", "#374151"
 ]
+
+
+def render_kpi_card(col, label: str, value: str, delta: str = "", has_data: bool = True):
+    cls = "ag-kpi-has-data" if has_data else "ag-kpi-empty"
+    delta_html = f'<div class="ag-kpi-delta">{delta}</div>' if delta else ""
+    col.markdown(
+        f"""
+        <div class="ag-kpi-card {cls}">
+            <div class="ag-kpi-label">{label}</div>
+            <div class="ag-kpi-value">{value}</div>
+            {delta_html}
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 def normalize_channel_label(val: str) -> str:
@@ -91,7 +207,7 @@ def build_fixed_color_map(df_full):
         pairs = df_full[["Nhóm1", "Nhóm2"]].dropna().drop_duplicates()
         for _, row in pairs.iterrows():
             u_name = f"{row['Nhóm1']} ({str(row['Nhóm2'])[:1]})"
-            color_map[u_name] = color_map.get(row["Nhóm1"], "#1F77B4")
+            color_map[u_name] = color_map.get(row["Nhóm1"], "#1F3A36")
 
     if "Nhà cung cấp" in df_full.columns:
         for ncc in df_full["Nhà cung cấp"].dropna().unique():
@@ -268,7 +384,7 @@ def build_n2_rev_profit_weekly_chart(df_n2, n2_name):
             x=wk_agg["Week_Label"],
             y=wk_agg["Doanh_thu"],
             name="Doanh thu (VNĐ)",
-            marker_color="#F97316",
+            marker_color="#1F3A36",
             hovertemplate="Doanh thu: <b>%{y:,.0f} đ</b><extra></extra>"
         ),
         secondary_y=False
@@ -279,7 +395,7 @@ def build_n2_rev_profit_weekly_chart(df_n2, n2_name):
             x=wk_agg["Week_Label"],
             y=wk_agg["Loi_nhuan"],
             name="Lợi nhuận (VNĐ)",
-            marker_color="#3B82F6",
+            marker_color="#C8A96A",
             hovertemplate="Lợi nhuận: <b>%{y:,.0f} đ</b><extra></extra>"
         ),
         secondary_y=False
@@ -291,8 +407,8 @@ def build_n2_rev_profit_weekly_chart(df_n2, n2_name):
             y=wk_agg["Growth_Pct"],
             name="Tăng trưởng DT WoW (%)",
             mode="lines+markers+text",
-            line=dict(color="#16A34A", width=2.8),
-            marker=dict(size=7, color="#16A34A"),
+            line=dict(color="#15803D", width=2.8),
+            marker=dict(size=7, color="#15803D"),
             text=[f"{v:+.1f}%" if pd.notna(v) else "" for v in wk_agg["Growth_Pct"]],
             textposition="top center",
             textfont=dict(size=10, color="#14532D"),
@@ -312,7 +428,8 @@ def build_n2_rev_profit_weekly_chart(df_n2, n2_name):
         hovermode="x unified",
         legend=dict(orientation="h", yanchor="top", y=-0.22, xanchor="center", x=0.5),
         margin=dict(t=55, l=45, r=45, b=85),
-        plot_bgcolor="rgba(0,0,0,0)"
+        plot_bgcolor="#FFFFFF",
+        paper_bgcolor="#FFFFFF",
     )
     fig.update_xaxes(type="category", categoryorder="array", categoryarray=ordered_week_labels)
     fig.update_yaxes(title_text="VNĐ", secondary_y=False, gridcolor="#E5E7EB")
@@ -341,7 +458,7 @@ def build_n2_rev_profit_daily_line_chart(df_n2, master_days_df, n2_name):
         y=merged["Doanh_thu"],
         mode="lines+markers",
         name=f"Doanh thu [{merged['Doanh_thu'].sum():,.0f}]",
-        line=dict(color="#F97316", width=2.4),
+        line=dict(color="#1F3A36", width=2.4),
         marker=dict(size=5),
         hovertemplate="Doanh thu: <b>%{y:,.0f} đ</b><extra></extra>"
     ))
@@ -350,7 +467,7 @@ def build_n2_rev_profit_daily_line_chart(df_n2, master_days_df, n2_name):
         y=merged["Loi_nhuan"],
         mode="lines+markers",
         name=f"Lợi nhuận [{merged['Loi_nhuan'].sum():,.0f}]",
-        line=dict(color="#2563EB", width=2.4),
+        line=dict(color="#C8A96A", width=2.4),
         marker=dict(size=5),
         hovertemplate="Lợi nhuận: <b>%{y:,.0f} đ</b><extra></extra>"
     ))
@@ -361,7 +478,9 @@ def build_n2_rev_profit_daily_line_chart(df_n2, master_days_df, n2_name):
         yaxis_title="VNĐ",
         hovermode="x unified",
         legend=dict(orientation="h", yanchor="top", y=-0.22, xanchor="center", x=0.5),
-        margin=dict(t=55, l=45, r=20, b=85)
+        margin=dict(t=55, l=45, r=20, b=85),
+        plot_bgcolor="#FFFFFF",
+        paper_bgcolor="#FFFFFF",
     )
     fig.update_xaxes(type="category", categoryorder="array", categoryarray=merged["Ngày hiển thị"].tolist())
     return fig
@@ -575,32 +694,34 @@ margin_pct = (total_profit / total_rev * 100) if total_rev > 0 else 0
 total_orders = df_filtered["Mã đơn hàng eShop"].nunique()
 aov = total_rev / total_orders if total_orders > 0 else 0
 total_qty = df_filtered["Số lượng"].sum()
+has_total = not df_filtered.empty
 
 k1, k2, k3, k4, k5 = st.columns(5)
-k1.metric("💰 Doanh thu (trước thuế)", f"{total_rev:,.0f} đ")
-k2.metric("📈 Lợi nhuận gộp", f"{total_profit:,.0f} đ", delta=f"Biên LN: {margin_pct:.1f}%")
-k3.metric("🧾 Tổng số đơn hàng", f"{total_orders:,} đơn")
-k4.metric("🛒 Trung bình / Đơn (AOV)", f"{aov:,.0f} đ")
-k5.metric("📦 Tổng SL bán ra", f"{total_qty:,.2f}")
+render_kpi_card(k1, "💰 Doanh thu (trước thuế)", f"{total_rev:,.0f} đ", has_data=has_total)
+render_kpi_card(k2, "📈 Lợi nhuận gộp", f"{total_profit:,.0f} đ", f"Biên LN: {margin_pct:.1f}%", has_data=has_total)
+render_kpi_card(k3, "🧾 Tổng số đơn hàng", f"{total_orders:,} đơn", has_data=has_total)
+render_kpi_card(k4, "🛒 Trung bình / Đơn (AOV)", f"{aov:,.0f} đ", has_data=has_total)
+render_kpi_card(k5, "📦 Tổng SL bán ra", f"{total_qty:,.2f}", has_data=has_total)
 
 st.markdown("---")
 
 
 def render_channel_kpis(df_channel: pd.DataFrame, channel_title: str):
-    """Hiển thị 5 thẻ KPI tổng quan của 1 kênh bán."""
-    c_rev = df_channel["Doanh thu"].sum() if not df_channel.empty else 0.0
-    c_profit = df_channel["Lợi nhuận"].sum() if not df_channel.empty else 0.0
+    """Hiển thị 5 thẻ KPI có khung (nền trắng nếu có số, nền xám nhạt nếu rỗng)."""
+    has_data = not df_channel.empty
+    c_rev = df_channel["Doanh thu"].sum() if has_data else 0.0
+    c_profit = df_channel["Lợi nhuận"].sum() if has_data else 0.0
     c_margin = (c_profit / c_rev * 100) if c_rev > 0 else 0.0
-    c_orders = df_channel["Mã đơn hàng eShop"].nunique() if not df_channel.empty else 0
+    c_orders = df_channel["Mã đơn hàng eShop"].nunique() if has_data else 0
     c_aov = (c_rev / c_orders) if c_orders > 0 else 0.0
-    c_qty = df_channel["Số lượng"].sum() if not df_channel.empty else 0.0
+    c_qty = df_channel["Số lượng"].sum() if has_data else 0.0
 
     ck1, ck2, ck3, ck4, ck5 = st.columns(5)
-    ck1.metric(f"💰 DT {channel_title}", f"{c_rev:,.0f} đ")
-    ck2.metric(f"📈 LN {channel_title}", f"{c_profit:,.0f} đ", delta=f"Biên LN: {c_margin:.1f}%")
-    ck3.metric("🧾 Đơn hàng", f"{c_orders:,} đơn")
-    ck4.metric("🛒 AOV", f"{c_aov:,.0f} đ")
-    ck5.metric("📦 SL bán ra", f"{c_qty:,.2f}")
+    render_kpi_card(ck1, f"💰 DT {channel_title}", f"{c_rev:,.0f} đ", has_data=has_data)
+    render_kpi_card(ck2, f"📈 LN {channel_title}", f"{c_profit:,.0f} đ", f"Biên LN: {c_margin:.1f}%" if has_data else "", has_data=has_data)
+    render_kpi_card(ck3, "🧾 Đơn hàng", f"{c_orders:,} đơn", has_data=has_data)
+    render_kpi_card(ck4, "🛒 AOV", f"{c_aov:,.0f} đ", has_data=has_data)
+    render_kpi_card(ck5, "📦 SL bán ra", f"{c_qty:,.2f}", has_data=has_data)
 
 
 def render_channel_dashboard(df_channel: pd.DataFrame, channel_key: str, channel_title: str):
@@ -817,8 +938,8 @@ def render_channel_dashboard(df_channel: pd.DataFrame, channel_key: str, channel
         with tab1:
             st.subheader("📅 Diễn biến Doanh thu & Lợi nhuận theo ngày")
             fig_day = go.Figure()
-            fig_day.add_trace(go.Bar(x=df_daily["Ngày hiển thị"], y=df_daily["Doanh_thu"], name="Doanh thu", marker_color="#2E86C1"))
-            fig_day.add_trace(go.Scatter(x=df_daily["Ngày hiển thị"], y=df_daily["Loi_nhuan"], name="Lợi nhuận gộp", mode="lines+markers", line=dict(color="#28B463", width=3)))
+            fig_day.add_trace(go.Bar(x=df_daily["Ngày hiển thị"], y=df_daily["Doanh_thu"], name="Doanh thu", marker_color="#1F3A36"))
+            fig_day.add_trace(go.Scatter(x=df_daily["Ngày hiển thị"], y=df_daily["Loi_nhuan"], name="Lợi nhuận gộp", mode="lines+markers", line=dict(color="#C8A96A", width=3)))
             fig_day.update_layout(height=430, hovermode="x unified")
             fig_day.update_xaxes(type="category", categoryorder="array", categoryarray=MASTER_ORDERED_DAYS)
             st.plotly_chart(fig_day, use_container_width=True, key=f"tab1_day_{channel_key}")
@@ -1021,8 +1142,8 @@ def render_channel_dashboard(df_channel: pd.DataFrame, channel_key: str, channel
         with tab1:
             st.subheader("📅 Diễn biến Doanh thu & Lợi nhuận theo ngày")
             fig_day = go.Figure()
-            fig_day.add_trace(go.Bar(x=df_daily["Ngày hiển thị"], y=df_daily["Doanh_thu"], name="Doanh thu", marker_color="#2E86C1"))
-            fig_day.add_trace(go.Scatter(x=df_daily["Ngày hiển thị"], y=df_daily["Loi_nhuan"], name="Lợi nhuận gộp", mode="lines+markers", line=dict(color="#28B463", width=3)))
+            fig_day.add_trace(go.Bar(x=df_daily["Ngày hiển thị"], y=df_daily["Doanh_thu"], name="Doanh thu", marker_color="#1F3A36"))
+            fig_day.add_trace(go.Scatter(x=df_daily["Ngày hiển thị"], y=df_daily["Loi_nhuan"], name="Lợi nhuận gộp", mode="lines+markers", line=dict(color="#C8A96A", width=3)))
             fig_day.update_layout(height=430, hovermode="x unified")
             fig_day.update_xaxes(type="category", categoryorder="array", categoryarray=MASTER_ORDERED_DAYS)
             st.plotly_chart(fig_day, use_container_width=True, key=f"ncc_tab1_{channel_key}")
@@ -1057,39 +1178,38 @@ def render_channel_dashboard(df_channel: pd.DataFrame, channel_key: str, channel
             st.dataframe(df_channel[cols_exist], use_container_width=True, hide_index=True, height=420, key=f"ncc_tab5_tbl_{channel_key}")
 
 
-# --- PHẦN 2: KPI 2 KÊNH NẰM SÁT NHAU, NÚT MỞ MODULE NẰM NGAY TẠI TỪNG KÊNH ---
+# --- PHẦN 2: VÙNG TỔNG QUAN 2 KÊNH (TRÊN) — MODULE BIỂU ĐỒ KÊNH ĐANG CHỌN (DƯỚI CÙNG) ---
 if "open_channel_module" not in st.session_state:
-    st.session_state.open_channel_module = None
+    st.session_state.open_channel_module = "store"
 
 df_store = df_filtered[df_filtered["Kenh_ban_hien_thi"] == "Cửa hàng"].copy()
 df_ecom = df_filtered[df_filtered["Kenh_ban_hien_thi"] == "E-Com"].copy()
 
-# Khối Cửa hàng
-st.markdown("### 🏪 Kênh Cửa hàng")
+# 1) Khối KPI Cửa hàng
+st.markdown('<div class="ag-channel-header"><span>🏪 Kênh Cửa hàng</span><span>Đang xem' if st.session_state.open_channel_module == "store" else '<span>Chờ chọn</span>'}</div>', unsafe_allow_html=True)
 render_channel_kpis(df_store, "Cửa hàng")
-c_btn_s, _ = st.columns([1.6, 4.4])
+c_btn_s, _ = st.columns([1.8, 4.2])
 with c_btn_s:
-    label_store = "Đóng (thu gọn)" if st.session_state.open_channel_module == "store" else "Xem biểu đồ"
+    label_store = "✅ Đang hiển thị biểu đồ Cửa hàng" if st.session_state.open_channel_module == "store" else "📊 Xem biểu đồ Cửa hàng"
     if st.button(label_store, key="btn_open_store", use_container_width=True):
-        st.session_state.open_channel_module = None if st.session_state.open_channel_module == "store" else "store"
+        st.session_state.open_channel_module = "store"
         st.rerun()
 
-if st.session_state.open_channel_module == "store":
-    st.markdown("---")
-    render_channel_dashboard(df_store, channel_key="store", channel_title="Cửa hàng")
-
-st.markdown("---")
-
-# Khối E-Com nằm ngay dưới Cửa hàng
-st.markdown("### 🛒 Kênh E-Com")
+# 2) Khối KPI E-Com nằm ngay dưới Cửa hàng (không bị đẩy xuống khi mở biểu đồ Cửa hàng)
+st.markdown('<div class="ag-channel-header"><span>🛒 Kênh E-Com</span><span>Đang xem' if st.session_state.open_channel_module == "ecom" else '<span>Chờ chọn</span>'}</div>', unsafe_allow_html=True)
 render_channel_kpis(df_ecom, "E-Com")
-c_btn_e, _ = st.columns([1.6, 4.4])
+c_btn_e, _ = st.columns([1.8, 4.2])
 with c_btn_e:
-    label_ecom = "Đóng (thu gọn)" if st.session_state.open_channel_module == "ecom" else "Xem biểu đồ"
+    label_ecom = "✅ Đang hiển thị biểu đồ E-Com" if st.session_state.open_channel_module == "ecom" else "📊 Xem biểu đồ E-Com"
     if st.button(label_ecom, key="btn_open_ecom", use_container_width=True):
-        st.session_state.open_channel_module = None if st.session_state.open_channel_module == "ecom" else "ecom"
+        st.session_state.open_channel_module = "ecom"
         st.rerun()
 
+# 3) Vùng module & biểu đồ của kênh đang chọn luôn nằm ở dưới cùng
+st.markdown("---")
 if st.session_state.open_channel_module == "ecom":
-    st.markdown("---")
+    st.markdown('<div class="ag-channel-header"><span>📊 Module Biểu Đồ Chi Tiết — Kênh E-Com</span></div>', unsafe_allow_html=True)
     render_channel_dashboard(df_ecom, channel_key="ecom", channel_title="E-Com")
+else:
+    st.markdown('<div class="ag-channel-header"><span>📊 Module Biểu Đồ Chi Tiết — Kênh Cửa hàng</span></div>', unsafe_allow_html=True)
+    render_channel_dashboard(df_store, channel_key="store", channel_title="Cửa hàng")
