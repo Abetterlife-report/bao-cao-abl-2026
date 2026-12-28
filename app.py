@@ -29,6 +29,8 @@ except ImportError:
 # 1. Cấu hình trang
 st.set_page_config(page_title="Báo Cáo Bán Hàng ABL 2026 (Update_App_v2)", page_icon="📊", layout="wide")
 
+
+
 # Giao diện xanh Agourmet + khung dữ liệu số (nền trắng có số / nền xám nhạt nếu rỗng)
 st.markdown(
     """
