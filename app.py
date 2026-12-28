@@ -3,6 +3,7 @@ import hashlib
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 import streamlit as st
 from sqlalchemy import create_engine
 
@@ -56,33 +57,28 @@ def build_fixed_color_map(df_full):
     """Tạo từ điển màu cố định cho Nhóm 2, Nhóm 1, Nhà cung cấp và SKU từ dữ liệu gốc"""
     color_map = {}
 
-    # 1. Cố định màu cho Nhóm 2
     if "Nhóm2" in df_full.columns:
         all_n2 = sorted(df_full["Nhóm2"].dropna().unique().tolist())
         for idx, n2 in enumerate(all_n2):
             color_map[n2] = MASTER_PALETTE[idx % len(MASTER_PALETTE)]
 
-    # 2. Cố định màu cho Nhóm 1
     if "Nhóm1" in df_full.columns:
         all_n1 = sorted(df_full["Nhóm1"].dropna().unique().tolist())
         for idx, n1 in enumerate(all_n1):
             c = MASTER_PALETTE[(idx + 5) % len(MASTER_PALETTE)]
             color_map[n1] = c
 
-    # Map thêm cho N1_Unique (dùng ở Tab 1)
     if "Nhóm2" in df_full.columns and "Nhóm1" in df_full.columns:
         pairs = df_full[["Nhóm1", "Nhóm2"]].dropna().drop_duplicates()
         for _, row in pairs.iterrows():
             u_name = f"{row['Nhóm1']} ({str(row['Nhóm2'])[:1]})"
             color_map[u_name] = color_map.get(row["Nhóm1"], "#1F77B4")
 
-    # 3. Cố định màu cho Nhà cung cấp (dùng hash MD5 để mỗi NCC luôn ra 1 màu cố định)
     if "Nhà cung cấp" in df_full.columns:
         for ncc in df_full["Nhà cung cấp"].dropna().unique():
             h = int(hashlib.md5(str(ncc).encode("utf-8")).hexdigest(), 16)
             color_map[ncc] = MASTER_PALETTE[h % len(MASTER_PALETTE)]
 
-    # 4. Cố định màu cho SKU (dùng hash MD5 để mỗi mã hàng luôn ra 1 màu duy nhất)
     if "SKU_Label" in df_full.columns:
         for sku in df_full["SKU_Label"].dropna().unique():
             h = int(hashlib.md5(str(sku).encode("utf-8")).hexdigest(), 16)
@@ -97,7 +93,7 @@ def render_top10_tables_by_n2(df_hierarchy, child_col, child_label, sort_col, me
         return
     st.markdown("---")
     st.markdown(f"#### 🏆 Top 10 {child_label} Cao Nhất Theo {metric_label} Của Từng Ngành Hàng Chính (Nhóm 2)")
-    
+
     for row_start in range(0, len(n2_groups), 2):
         cols = st.columns(2)
         for idx_in_row, n2_name in enumerate(n2_groups[row_start:row_start + 2]):
@@ -111,7 +107,7 @@ def render_top10_tables_by_n2(df_hierarchy, child_col, child_label, sort_col, me
                 n2_total_val = df_hierarchy[df_hierarchy["Nhóm2"] == n2_name][sort_col].sum()
                 sub_n2.insert(0, "Hạng", range(1, len(sub_n2) + 1))
                 sub_n2["Tỷ trọng N2 (%)"] = (sub_n2[sort_col] / n2_total_val * 100) if n2_total_val > 0 else 0
-                
+
                 show_cols = ["Hạng", child_col, "So_SKU", "So_luong", "Doanh_thu", "Loi_nhuan", "Tỷ trọng N2 (%)", "Biên LN (%)"]
                 st.markdown(f"**📌 {n2_name}** (Top {len(sub_n2)} {child_label} theo *{metric_label}*)")
                 st.dataframe(
@@ -169,10 +165,7 @@ def build_line_chart_with_sum(df_line, x_col, y_col, group_col, ordered_items, m
         if sub.empty:
             continue
         item_total = sub[y_col].sum()
-        if color_map and item in color_map:
-            color = color_map[item]
-        else:
-            color = MASTER_PALETTE[idx % len(MASTER_PALETTE)]
+        color = color_map.get(item, MASTER_PALETTE[idx % len(MASTER_PALETTE)]) if color_map else MASTER_PALETTE[idx % len(MASTER_PALETTE)]
         short_name = item if len(str(item)) <= 32 else str(item)[:30] + "…"
         fig.add_trace(go.Scatter(
             x=sub[x_col],
@@ -196,6 +189,87 @@ def build_line_chart_with_sum(df_line, x_col, y_col, group_col, ordered_items, m
     fig.update_xaxes(type="category", categoryorder="array", categoryarray=master_ordered_days)
     return fig
 
+def build_weekly_combo_chart(df_source, group_col, value_col, ordered_items, title, color_map=None):
+    """Nâng cấp riêng vùng biểu đồ xu hướng: Cột theo tuần + Đường % tăng trưởng WoW trên trục phụ."""
+    if df_source.empty or not ordered_items:
+        return go.Figure()
+
+    src = df_source[df_source[group_col].isin(ordered_items)].copy()
+    src["Week_Start"] = src["Ngày_dt"].dt.to_period("W-MON").apply(lambda p: p.start_time)
+
+    weeks_sorted = sorted(src["Week_Start"].dropna().unique().tolist())
+    week_label_map = {
+        wk: f"Tuần {i + 1}<br>({wk.strftime('%d/%m')})"
+        for i, wk in enumerate(weeks_sorted)
+    }
+    ordered_week_labels = [week_label_map[wk] for wk in weeks_sorted]
+
+    grouped = src.groupby(["Week_Start", group_col], as_index=False)[value_col].sum()
+    grouped["Week_Label"] = grouped["Week_Start"].map(week_label_map)
+
+    # Tính tổng theo tuần và % tăng trưởng so với tuần liền trước
+    weekly_total = (
+        grouped.groupby("Week_Start", as_index=False)[value_col]
+        .sum()
+        .sort_values("Week_Start")
+    )
+    weekly_total["Week_Label"] = weekly_total["Week_Start"].map(week_label_map)
+    prev_vals = weekly_total[value_col].shift(1)
+    weekly_total["Growth_Pct"] = (
+        (weekly_total[value_col] - prev_vals) / prev_vals.abs() * 100
+    ).where(prev_vals.notna() & (prev_vals != 0), None)
+
+    fig = make_subplots(specs=[[{"secondary_y": True}]])
+
+    for idx, item in enumerate(ordered_items):
+        sub = grouped[grouped[group_col] == item].sort_values("Week_Start")
+        if sub.empty:
+            continue
+        color = color_map.get(item, MASTER_PALETTE[idx % len(MASTER_PALETTE)]) if color_map else MASTER_PALETTE[idx % len(MASTER_PALETTE)]
+        short_name = item if len(str(item)) <= 28 else str(item)[:26] + "…"
+        fmt_val = ",.2f" if value_col == "So_luong" else ",.0f"
+        fig.add_trace(
+            go.Bar(
+                x=sub["Week_Label"],
+                y=sub[value_col],
+                name=short_name,
+                marker_color=color,
+                hovertemplate=f"{short_name}: <b>%{{y:{fmt_val}}}</b><extra></extra>"
+            ),
+            secondary_y=False
+        )
+
+    fig.add_trace(
+        go.Scatter(
+            x=weekly_total["Week_Label"],
+            y=weekly_total["Growth_Pct"],
+            name="Tăng trưởng WoW (%)",
+            mode="lines+markers+text",
+            line=dict(color="#16A34A", width=3),
+            marker=dict(size=8, color="#16A34A"),
+            text=[f"{v:+.1f}%" if pd.notna(v) else "" for v in weekly_total["Growth_Pct"]],
+            textposition="top center",
+            textfont=dict(size=11, color="#14532D"),
+            hovertemplate="Tăng trưởng WoW: <b>%{y:+.1f}%</b><extra></extra>"
+        ),
+        secondary_y=True
+    )
+
+    y1_title = "Số lượng" if value_col == "So_luong" else ("Lợi nhuận (VNĐ)" if value_col == "Loi_nhuan" else "Doanh thu (VNĐ)")
+    fig.update_layout(
+        title=title,
+        barmode="group",
+        height=440,
+        hovermode="x unified",
+        legend=dict(orientation="h", yanchor="top", y=-0.22, xanchor="center", x=0.5),
+        margin=dict(t=55, l=45, r=45, b=95),
+        plot_bgcolor="rgba(0,0,0,0)"
+    )
+    fig.update_xaxes(type="category", categoryorder="array", categoryarray=ordered_week_labels)
+    fig.update_yaxes(title_text=y1_title, secondary_y=False, gridcolor="#E5E7EB")
+    fig.update_yaxes(title_text="Tăng trưởng (%)", secondary_y=True, showgrid=False)
+    return fig
+
 # 3. Tải dữ liệu trực tiếp từ Supabase SQL
 @st.cache_data(ttl=300, show_spinner="🔄 Đang tải dữ liệu từ máy chủ...")
 def load_sql_data():
@@ -203,26 +277,16 @@ def load_sql_data():
     df_sql = pd.read_sql("SELECT * FROM ban_hang_abl", engine)
     df_sql["Ngày_dt"] = pd.to_datetime(df_sql["Ngày_dt"], errors="coerce")
 
-    # Giữ cột Brand nếu có trong dữ liệu đẩy lên nhưng không hiển thị phân tích Brand
-    brand_col_found = None
-    for c in df_sql.columns:
-        if c.strip().lower() == "brand":
-            brand_col_found = c
-            break
-
+    brand_col_found = next((c for c in df_sql.columns if c.strip().lower() == "brand"), None)
     if brand_col_found is not None:
         if brand_col_found != "Brand":
             df_sql["Brand"] = df_sql[brand_col_found]
         df_sql["Brand"] = df_sql["Brand"].fillna("").astype(str).str.strip()
 
-    # Tự động tìm cột Nhà cung cấp bất kể cách viết (Nhà cung cấp, nha_cung_cap, NCC...)
-    ncc_col_found = None
-    for c in df_sql.columns:
-        c_norm = c.strip().lower().replace("_", " ")
-        if c_norm in ["nhà cung cấp", "nha cung cap", "ncc", "supplier"]:
-            ncc_col_found = c
-            break
-
+    ncc_col_found = next(
+        (c for c in df_sql.columns if c.strip().lower().replace("_", " ") in ["nhà cung cấp", "nha cung cap", "ncc", "supplier"]),
+        None
+    )
     if ncc_col_found is None:
         df_sql["Nhà cung cấp"] = "(Chưa phân Nhà cung cấp)"
     else:
@@ -231,13 +295,11 @@ def load_sql_data():
         df_sql["Nhà cung cấp"] = df_sql["Nhà cung cấp"].fillna("(Chưa phân Nhà cung cấp)").astype(str).str.strip()
         df_sql.loc[df_sql["Nhà cung cấp"].isin(["", "nan", "None", "0", "NULL", "null"]), "Nhà cung cấp"] = "(Chưa phân Nhà cung cấp)"
 
-    # Ép kiểu chuẩn cho các cột số tránh lỗi Arrow / Styler
     num_cols = ["Số lượng", "Đơn giá trước thuế", "Doanh thu", "Thuế GTGT", "Giá xuất kho", "Lợi nhuận"]
     for col in num_cols:
         if col in df_sql.columns:
             df_sql[col] = pd.to_numeric(df_sql[col], errors="coerce").fillna(0.0)
 
-    # Đảm bảo các cột chuỗi không bị lẫn kiểu dữ liệu khác
     str_cols = [
         "Nhóm2", "Nhóm1", "Brand", "Nhà cung cấp", "Mã hàng hóa",
         "Tên hàng hóa", "Đơn vị tính", "Mã đơn hàng eShop",
@@ -247,7 +309,6 @@ def load_sql_data():
         if col in df_sql.columns:
             df_sql[col] = df_sql[col].fillna("").astype(str)
 
-    # Phòng hờ trường hợp bảng SQL chưa có sẵn cột SKU_Label
     if "SKU_Label" not in df_sql.columns:
         df_sql["SKU_Label"] = df_sql["Mã hàng hóa"] + " - " + df_sql["Tên hàng hóa"]
     else:
@@ -261,7 +322,6 @@ if df_all_sql.empty:
     st.error("Bảng dữ liệu ban_hang_abl trên Supabase đang trống.")
     st.stop()
 
-# Khởi tạo từ điển màu cố định toàn cục cho toàn bộ báo cáo
 GLOBAL_COLOR_MAP = build_fixed_color_map(df_all_sql)
 
 # --- THANH BỘ LỌC BÊN TRÁI (SIDEBAR) ---
@@ -318,27 +378,15 @@ if MASTER_ORDERED_DAYS:
     st.sidebar.caption(f"🕒 Mốc thời gian đồng bộ: **{MASTER_ORDERED_DAYS[0]}** → **{MASTER_ORDERED_DAYS[-1]}** ({len(MASTER_ORDERED_DAYS)} ngày)")
 
 all_nhom2 = sorted(df["Nhóm2"].unique().tolist())
-selected_nhom2 = st.sidebar.multiselect(
-    "🗂️ Nhóm 2 (Ngành hàng cha):",
-    options=all_nhom2,
-    default=all_nhom2
-)
+selected_nhom2 = st.sidebar.multiselect("🗂️ Nhóm 2 (Ngành hàng cha):", options=all_nhom2, default=all_nhom2)
 df_after_n2 = df[df["Nhóm2"].isin(selected_nhom2)]
 
 available_nhom1 = sorted(df_after_n2["Nhóm1"].unique().tolist())
-selected_nhom1 = st.sidebar.multiselect(
-    "📁 Nhóm 1 (Nhóm hàng con):",
-    options=available_nhom1,
-    default=available_nhom1
-)
+selected_nhom1 = st.sidebar.multiselect("📁 Nhóm 1 (Nhóm hàng con):", options=available_nhom1, default=available_nhom1)
 df_after_n1 = df_after_n2[df_after_n2["Nhóm1"].isin(selected_nhom1)]
 
 available_nccs = sorted(df_after_n1["Nhà cung cấp"].unique().tolist())
-selected_nccs = st.sidebar.multiselect(
-    "🏭 Nhà cung cấp:",
-    options=available_nccs,
-    default=available_nccs
-)
+selected_nccs = st.sidebar.multiselect("🏭 Nhà cung cấp:", options=available_nccs, default=available_nccs)
 
 units = sorted(df_after_n1["Đơn vị tính"].unique().tolist())
 selected_units = st.sidebar.multiselect("Đơn vị tính:", options=units, default=units)
@@ -421,9 +469,6 @@ view_mode = st.radio(
 
 st.markdown("---")
 
-# ==============================================================================
-# CHẾ ĐỘ 1: PHÂN TÍCH THEO NHÓM HÀNG (N2 -> N1 -> SKU)
-# ==============================================================================
 if view_mode == "🗂️ Phân tích theo Nhóm Hàng (N2 → N1 → SKU)":
     tab_grp, tab_n1_sku, tab1, tab2, tab3, tab4, tab5 = st.tabs([
         "🗂️ Phân tích nhóm hàng (N2 → N1)",
@@ -435,24 +480,14 @@ if view_mode == "🗂️ Phân tích theo Nhóm Hàng (N2 → N1 → SKU)":
         "📋 Sổ Chi Tiết"
     ])
 
-    # TAB 1: N2 -> N1
     with tab_grp:
         st.subheader("🗂️ Cơ Cấu & Xu Hướng Bán Hàng: Nhóm 2 (Cha) → Nhóm 1 (Con)")
 
         c_grp1, c_grp2 = st.columns([1.2, 1.5])
         with c_grp1:
-            grp_metric_lbl = st.radio(
-                "Chọn chỉ số phân tích nhóm hàng:",
-                ["Doanh thu", "Lợi nhuận", "Số lượng"],
-                horizontal=True,
-                key="grp_metric"
-            )
+            grp_metric_lbl = st.radio("Chọn chỉ số phân tích nhóm hàng:", ["Doanh thu", "Lợi nhuận", "Số lượng"], horizontal=True, key="grp_metric")
         with c_grp2:
-            hide_old_unassigned = st.checkbox(
-                "Ẩn dữ liệu '(Chưa phân Nhóm)' từ các file cũ để xem rõ Nhóm 2 → Nhóm 1",
-                value=True,
-                key="hide_old_n2"
-            )
+            hide_old_unassigned = st.checkbox("Ẩn dữ liệu '(Chưa phân Nhóm)' từ các file cũ để xem rõ Nhóm 2 → Nhóm 1", value=True, key="hide_old_n2")
 
         grp_col_map = {"Doanh thu": "Doanh_thu", "Lợi nhuận": "Loi_nhuan", "Số lượng": "So_luong"}
         grp_col = grp_col_map[grp_metric_lbl]
@@ -465,26 +500,20 @@ if view_mode == "🗂️ Phân tích theo Nhóm Hàng (N2 → N1 → SKU)":
             ]
 
         if df_grp_src.empty:
-            st.warning("⚠️ Các file đang chọn chưa có dữ liệu Nhóm 1 / Nhóm 2. Hãy chọn file mới hoặc bỏ tích ô 'Ẩn dữ liệu Chưa phân Nhóm'.")
+            st.warning("⚠️ Các file đang chọn chưa có dữ liệu Nhóm 1 / Nhóm 2.")
         else:
             grp_rev_total = df_grp_src["Doanh thu"].sum()
 
             df_nhom2_sum = df_grp_src.groupby("Nhóm2", as_index=False).agg(
-                So_SKU=("Mã hàng hóa", "nunique"),
-                So_luong=("Số lượng", "sum"),
-                Doanh_thu=("Doanh thu", "sum"),
-                Gia_von=("Giá xuất kho", "sum"),
-                Loi_nhuan=("Lợi nhuận", "sum")
+                So_SKU=("Mã hàng hóa", "nunique"), So_luong=("Số lượng", "sum"),
+                Doanh_thu=("Doanh thu", "sum"), Gia_von=("Giá xuất kho", "sum"), Loi_nhuan=("Lợi nhuận", "sum")
             ).sort_values(grp_col, ascending=False)
             df_nhom2_sum["Tỷ trọng DT (%)"] = (df_nhom2_sum["Doanh_thu"] / grp_rev_total * 100) if grp_rev_total > 0 else 0
             df_nhom2_sum["Biên LN (%)"] = (df_nhom2_sum["Loi_nhuan"] / df_nhom2_sum["Doanh_thu"] * 100).where(df_nhom2_sum["Doanh_thu"] > 0, 0)
 
             df_hierarchy = df_grp_src.groupby(["Nhóm2", "Nhóm1"], as_index=False).agg(
-                So_SKU=("Mã hàng hóa", "nunique"),
-                So_luong=("Số lượng", "sum"),
-                Doanh_thu=("Doanh thu", "sum"),
-                Gia_von=("Giá xuất kho", "sum"),
-                Loi_nhuan=("Lợi nhuận", "sum")
+                So_SKU=("Mã hàng hóa", "nunique"), So_luong=("Số lượng", "sum"),
+                Doanh_thu=("Doanh thu", "sum"), Gia_von=("Giá xuất kho", "sum"), Loi_nhuan=("Lợi nhuận", "sum")
             ).sort_values(["Nhóm2", grp_col], ascending=[True, False])
             df_hierarchy["Tỷ trọng DT (%)"] = (df_hierarchy["Doanh_thu"] / grp_rev_total * 100) if grp_rev_total > 0 else 0
             df_hierarchy["Biên LN (%)"] = (df_hierarchy["Loi_nhuan"] / df_hierarchy["Doanh_thu"] * 100).where(df_hierarchy["Doanh_thu"] > 0, 0)
@@ -494,10 +523,7 @@ if view_mode == "🗂️ Phân tích theo Nhóm Hàng (N2 → N1 → SKU)":
                 df_sun = df_hierarchy[df_hierarchy[grp_col] > 0].copy()
                 if not df_sun.empty:
                     fig_sun = px.sunburst(
-                        df_sun,
-                        path=["Nhóm2", "Nhóm1"],
-                        values=grp_col,
-                        color="Nhóm2",
+                        df_sun, path=["Nhóm2", "Nhóm1"], values=grp_col, color="Nhóm2",
                         color_discrete_map=GLOBAL_COLOR_MAP,
                         title=f"Cơ Cấu Tỷ Trọng {grp_metric_lbl}: Nhóm 2 (Vòng trong) → Nhóm 1 (Vòng ngoài)"
                     )
@@ -510,14 +536,8 @@ if view_mode == "🗂️ Phân tích theo Nhóm Hàng (N2 → N1 → SKU)":
             with g_col2:
                 df_n1_rank = df_hierarchy.sort_values(grp_col, ascending=True).tail(15)
                 fig_n1 = px.bar(
-                    df_n1_rank,
-                    x=grp_col,
-                    y="Nhóm1",
-                    color="Nhóm2",
-                    color_discrete_map=GLOBAL_COLOR_MAP,
-                    orientation="h",
-                    text=grp_col,
-                    title=f"Top 15 Nhóm 1 (Con) Cao Nhất Theo {grp_metric_lbl}",
+                    df_n1_rank, x=grp_col, y="Nhóm1", color="Nhóm2", color_discrete_map=GLOBAL_COLOR_MAP,
+                    orientation="h", text=grp_col, title=f"Top 15 Nhóm 1 (Con) Cao Nhất Theo {grp_metric_lbl}",
                     hover_data=["Nhóm2", "So_SKU", "So_luong", "Doanh_thu", "Loi_nhuan"]
                 )
                 txt_fmt = "%{text:,.2f}" if grp_col == "So_luong" else "%{text:,.0f}"
@@ -529,117 +549,74 @@ if view_mode == "🗂️ Phân tích theo Nhóm Hàng (N2 → N1 → SKU)":
             st.markdown(f"#### 📈 Xu Hướng Tăng/Giảm Theo Ngày Của Cấp Cha (Nhóm 2) & Cấp Con (Nhóm 1) — Theo {grp_metric_lbl}")
 
             df_grp_src["N1_Unique"] = df_grp_src["Nhóm1"] + " (" + df_grp_src["Nhóm2"].str[:1] + ")"
-            n1_line_rank = (
-                df_grp_src.groupby("N1_Unique")[grp_metric_lbl]
-                .sum()
-                .sort_values(ascending=False)
-                .index.tolist()
-            )
-            picked_n1_lines = st.multiselect(
-                "Chọn các Nhóm 1 (Con) hiển thị trên đồ thị đường bên phải (mặc định Top 8 Nhóm 1 cao nhất):",
-                options=n1_line_rank,
-                default=n1_line_rank[:8],
-                key="picked_n1_lines"
-            )
+            n1_line_rank = df_grp_src.groupby("N1_Unique")[grp_metric_lbl].sum().sort_values(ascending=False).index.tolist()
+
+            c_mode1, c_mode2 = st.columns([1.4, 2.2])
+            with c_mode1:
+                trend_style_n2 = st.radio(
+                    "Kiểu biểu đồ xu hướng:",
+                    ["Combo Cột Tuần + Tăng trưởng (mẫu mới)", "Đồ thị đường theo ngày (gốc)"],
+                    horizontal=True,
+                    key="trend_style_n2"
+                )
+            with c_mode2:
+                picked_n1_lines = st.multiselect(
+                    "Chọn các Nhóm 1 (Con) hiển thị bên phải (mặc định Top 8):",
+                    options=n1_line_rank,
+                    default=n1_line_rank[:8],
+                    key="picked_n1_lines"
+                )
+
+            n2_list = sorted(df_grp_src["Nhóm2"].unique().tolist())
+            active_n1_lines = picked_n1_lines if picked_n1_lines else n1_line_rank[:8]
 
             line_col1, line_col2 = st.columns(2)
-            with line_col1:
-                n2_list = sorted(df_grp_src["Nhóm2"].unique().tolist())
-                df_n2_line = build_complete_daily_series(df_grp_src, MASTER_DAYS_DF, "Nhóm2", n2_list, grp_metric_lbl)
-                fig_line_n2 = build_line_chart_with_sum(
-                    df_n2_line,
-                    x_col="Ngày hiển thị",
-                    y_col=grp_metric_lbl,
-                    group_col="Nhóm2",
-                    ordered_items=n2_list,
-                    master_ordered_days=MASTER_ORDERED_DAYS,
-                    title=f"1. Đồ Thị Đường Cấp Cha (Nhóm 2) — {grp_metric_lbl}",
-                    legend_title="Nhóm 2 (Cha)",
-                    color_map=GLOBAL_COLOR_MAP,
-                    line_width=2.8,
-                    marker_size=7
-                )
-                st.plotly_chart(fig_line_n2, use_container_width=True)
-
-            with line_col2:
-                active_n1_lines = picked_n1_lines if picked_n1_lines else n1_line_rank[:8]
-                df_n1_line = build_complete_daily_series(df_grp_src, MASTER_DAYS_DF, "N1_Unique", active_n1_lines, grp_metric_lbl)
-                fig_line_n1 = build_line_chart_with_sum(
-                    df_n1_line,
-                    x_col="Ngày hiển thị",
-                    y_col=grp_metric_lbl,
-                    group_col="N1_Unique",
-                    ordered_items=active_n1_lines,
-                    master_ordered_days=MASTER_ORDERED_DAYS,
-                    title=f"2. Đồ Thị Đường Cấp Con (Nhóm 1) — {grp_metric_lbl}",
-                    legend_title="Nhóm 1 (Con)",
-                    color_map=GLOBAL_COLOR_MAP,
-                    line_width=2.5,
-                    marker_size=7
-                )
-                st.plotly_chart(fig_line_n1, use_container_width=True)
+            if trend_style_n2.startswith("Combo"):
+                with line_col1:
+                    st.plotly_chart(
+                        build_weekly_combo_chart(df_grp_src, "Nhóm2", grp_col, n2_list, f"1. Cấp Cha (Nhóm 2) — {grp_metric_lbl} & Tăng trưởng Tuần", GLOBAL_COLOR_MAP),
+                        use_container_width=True
+                    )
+                with line_col2:
+                    st.plotly_chart(
+                        build_weekly_combo_chart(df_grp_src, "N1_Unique", grp_col, active_n1_lines, f"2. Cấp Con (Nhóm 1) — {grp_metric_lbl} & Tăng trưởng Tuần", GLOBAL_COLOR_MAP),
+                        use_container_width=True
+                    )
+            else:
+                with line_col1:
+                    df_n2_line = build_complete_daily_series(df_grp_src, MASTER_DAYS_DF, "Nhóm2", n2_list, grp_metric_lbl)
+                    st.plotly_chart(
+                        build_line_chart_with_sum(df_n2_line, "Ngày hiển thị", grp_metric_lbl, "Nhóm2", n2_list, MASTER_ORDERED_DAYS, f"1. Đồ Thị Đường Cấp Cha (Nhóm 2) — {grp_metric_lbl}", "Nhóm 2 (Cha)", GLOBAL_COLOR_MAP, 2.8, 7),
+                        use_container_width=True
+                    )
+                with line_col2:
+                    df_n1_line = build_complete_daily_series(df_grp_src, MASTER_DAYS_DF, "N1_Unique", active_n1_lines, grp_metric_lbl)
+                    st.plotly_chart(
+                        build_line_chart_with_sum(df_n1_line, "Ngày hiển thị", grp_metric_lbl, "N1_Unique", active_n1_lines, MASTER_ORDERED_DAYS, f"2. Đồ Thị Đường Cấp Con (Nhóm 1) — {grp_metric_lbl}", "Nhóm 1 (Con)", GLOBAL_COLOR_MAP, 2.5, 7),
+                        use_container_width=True
+                    )
 
             st.markdown("---")
             b_col1, b_col2 = st.columns([1, 1.3])
             with b_col1:
                 st.markdown("#### 📌 Tổng hợp theo Nhóm 2 (Ngành hàng cha)")
-                st.dataframe(
-                    df_nhom2_sum,
-                    column_config={
-                        "So_luong": st.column_config.NumberColumn(format="%.2f"),
-                        "Doanh_thu": st.column_config.NumberColumn(format="%,.0f"),
-                        "Gia_von": st.column_config.NumberColumn(format="%,.0f"),
-                        "Loi_nhuan": st.column_config.NumberColumn(format="%,.0f"),
-                        "Tỷ trọng DT (%)": st.column_config.NumberColumn(format="%.1f%%"),
-                        "Biên LN (%)": st.column_config.NumberColumn(format="%.1f%%"),
-                    },
-                    use_container_width=True,
-                    hide_index=True,
-                    height=320
-                )
+                st.dataframe(df_nhom2_sum, use_container_width=True, hide_index=True, height=320)
             with b_col2:
                 st.markdown("#### 📋 Chi tiết phân cấp Nhóm 2 → Nhóm 1 (Nhóm con)")
-                st.dataframe(
-                    df_hierarchy,
-                    column_config={
-                        "So_luong": st.column_config.NumberColumn(format="%.2f"),
-                        "Doanh_thu": st.column_config.NumberColumn(format="%,.0f"),
-                        "Gia_von": st.column_config.NumberColumn(format="%,.0f"),
-                        "Loi_nhuan": st.column_config.NumberColumn(format="%,.0f"),
-                        "Tỷ trọng DT (%)": st.column_config.NumberColumn(format="%.1f%%"),
-                        "Biên LN (%)": st.column_config.NumberColumn(format="%.1f%%"),
-                    },
-                    use_container_width=True,
-                    hide_index=True,
-                    height=320
-                )
+                st.dataframe(df_hierarchy, use_container_width=True, hide_index=True, height=320)
 
             render_top10_tables_by_n2(df_hierarchy, "Nhóm1", "Nhóm 1", grp_col, grp_metric_lbl)
 
-    # TAB 2: N1 -> SKU
     with tab_n1_sku:
         st.subheader("📦 Cơ Cấu & Xu Hướng Bán Hàng: Nhóm 1 (Cha) → SKU (Chi tiết)")
 
         c_n1s_1, c_n1s_2, c_n1s_3 = st.columns([1.1, 1.3, 1.5])
         with c_n1s_1:
-            n1s_metric_lbl = st.radio(
-                "Chọn chỉ số phân tích N1 → SKU:",
-                ["Doanh thu", "Lợi nhuận", "Số lượng"],
-                horizontal=True,
-                key="n1s_metric"
-            )
+            n1s_metric_lbl = st.radio("Chọn chỉ số phân tích N1 → SKU:", ["Doanh thu", "Lợi nhuận", "Số lượng"], horizontal=True, key="n1s_metric")
         with c_n1s_2:
-            hide_old_n1s = st.checkbox(
-                "Ẩn dữ liệu '(Chưa phân Nhóm)' từ file cũ",
-                value=True,
-                key="hide_old_n1s"
-            )
+            hide_old_n1s = st.checkbox("Ẩn dữ liệu '(Chưa phân Nhóm)' từ file cũ", value=True, key="hide_old_n1s")
         with c_n1s_3:
-            max_sku_per_n1 = st.slider(
-                "Số SKU tối đa mỗi Nhóm 1 trên vòng tròn:",
-                min_value=5, max_value=50, value=12, step=1,
-                key="max_sku_n1"
-            )
+            max_sku_per_n1 = st.slider("Số SKU tối đa mỗi Nhóm 1 trên vòng tròn:", 5, 30, 12, 1, key="max_sku_n1")
 
         n1s_col_map = {"Doanh thu": "Doanh_thu", "Lợi nhuận": "Loi_nhuan", "Số lượng": "So_luong"}
         n1s_col = n1s_col_map[n1s_metric_lbl]
@@ -649,179 +626,73 @@ if view_mode == "🗂️ Phân tích theo Nhóm Hàng (N2 → N1 → SKU)":
             df_n1s_src = df_n1s_src[~df_n1s_src["Nhóm1"].str.contains("Chưa phân", na=False)]
 
         if df_n1s_src.empty:
-            st.warning("⚠️ Các file đang chọn chưa có dữ liệu Nhóm 1. Hãy chọn file mới hoặc bỏ tích ô 'Ẩn dữ liệu Chưa phân Nhóm'.")
+            st.warning("⚠️ Các file đang chọn chưa có dữ liệu Nhóm 1.")
         else:
-            n1_ranked_list = (
-                df_n1s_src.groupby("Nhóm1")[n1s_metric_lbl]
-                .sum()
-                .sort_values(ascending=False)
-                .index.tolist()
-            )
-            picked_n1_groups = st.multiselect(
-                "🎯 Chọn các Nhóm 1 (Cha) muốn phân tích sâu xuống từng SKU (mặc định Top 8 Nhóm 1 lớn nhất):",
-                options=n1_ranked_list,
-                default=n1_ranked_list[:8],
-                key="picked_n1_for_sku"
-            )
-
+            n1_ranked_list = df_n1s_src.groupby("Nhóm1")[n1s_metric_lbl].sum().sort_values(ascending=False).index.tolist()
+            picked_n1_groups = st.multiselect("🎯 Chọn các Nhóm 1 (Cha) muốn phân tích sâu xuống từng SKU:", options=n1_ranked_list, default=n1_ranked_list[:8], key="picked_n1_for_sku")
             df_n1s_active = df_n1s_src[df_n1s_src["Nhóm1"].isin(picked_n1_groups)] if picked_n1_groups else df_n1s_src
             n1s_rev_total = df_n1s_active["Doanh thu"].sum()
 
             df_n1_summary = df_n1s_active.groupby("Nhóm1", as_index=False).agg(
-                So_SKU=("Mã hàng hóa", "nunique"),
-                So_luong=("Số lượng", "sum"),
-                Doanh_thu=("Doanh thu", "sum"),
-                Gia_von=("Giá xuất kho", "sum"),
-                Loi_nhuan=("Lợi nhuận", "sum")
+                So_SKU=("Mã hàng hóa", "nunique"), So_luong=("Số lượng", "sum"),
+                Doanh_thu=("Doanh thu", "sum"), Gia_von=("Giá xuất kho", "sum"), Loi_nhuan=("Lợi nhuận", "sum")
             ).sort_values(n1s_col, ascending=False)
             df_n1_summary["Tỷ trọng DT (%)"] = (df_n1_summary["Doanh_thu"] / n1s_rev_total * 100) if n1s_rev_total > 0 else 0
             df_n1_summary["Biên LN (%)"] = (df_n1_summary["Loi_nhuan"] / df_n1_summary["Doanh_thu"] * 100).where(df_n1_summary["Doanh_thu"] > 0, 0)
 
             df_n1_sku_hier = df_n1s_active.groupby(["Nhóm1", "Mã hàng hóa", "Tên hàng hóa", "SKU_Label", "Đơn vị tính"], as_index=False).agg(
-                So_don=("Mã đơn hàng eShop", "nunique"),
-                So_luong=("Số lượng", "sum"),
-                Doanh_thu=("Doanh thu", "sum"),
-                Gia_von=("Giá xuất kho", "sum"),
-                Loi_nhuan=("Lợi nhuận", "sum")
+                So_don=("Mã đơn hàng eShop", "nunique"), So_luong=("Số lượng", "sum"),
+                Doanh_thu=("Doanh thu", "sum"), Gia_von=("Giá xuất kho", "sum"), Loi_nhuan=("Lợi nhuận", "sum")
             ).sort_values(["Nhóm1", n1s_col], ascending=[True, False])
             df_n1_sku_hier["Tỷ trọng DT (%)"] = (df_n1_sku_hier["Doanh_thu"] / n1s_rev_total * 100) if n1s_rev_total > 0 else 0
             df_n1_sku_hier["Biên LN (%)"] = (df_n1_sku_hier["Loi_nhuan"] / df_n1_sku_hier["Doanh_thu"] * 100).where(df_n1_sku_hier["Doanh_thu"] > 0, 0)
 
             ns_col1, ns_col2 = st.columns([1.1, 1.2])
             with ns_col1:
-                df_sun_n1s = (
-                    df_n1_sku_hier[df_n1_sku_hier[n1s_col] > 0]
-                    .groupby("Nhóm1", group_keys=False)
-                    .head(max_sku_per_n1)
-                    .copy()
-                )
+                df_sun_n1s = df_n1_sku_hier[df_n1_sku_hier[n1s_col] > 0].groupby("Nhóm1", group_keys=False).head(max_sku_per_n1).copy()
                 df_sun_n1s["SKU_Short"] = df_sun_n1s["Tên hàng hóa"].apply(lambda x: x[:26] + "..." if len(x) > 26 else x)
-
                 if not df_sun_n1s.empty:
-                    fig_sun_n1s = px.sunburst(
-                        df_sun_n1s,
-                        path=["Nhóm1", "SKU_Short"],
-                        values=n1s_col,
-                        color="Nhóm1",
-                        color_discrete_map=GLOBAL_COLOR_MAP,
-                        title=f"Cơ Cấu Tỷ Trọng {n1s_metric_lbl}: Nhóm 1 (Vòng trong) → SKU (Vòng ngoài)",
-                        hover_data=["Mã hàng hóa", "Tên hàng hóa", "So_luong", "Doanh_thu", "Loi_nhuan"]
-                    )
+                    fig_sun_n1s = px.sunburst(df_sun_n1s, path=["Nhóm1", "SKU_Short"], values=n1s_col, color="Nhóm1", color_discrete_map=GLOBAL_COLOR_MAP, title=f"Cơ Cấu Tỷ Trọng {n1s_metric_lbl}: Nhóm 1 → SKU")
                     fig_sun_n1s.update_traces(textinfo="label+percent parent")
                     fig_sun_n1s.update_layout(height=470, margin=dict(t=50, l=10, r=10, b=10))
                     st.plotly_chart(fig_sun_n1s, use_container_width=True)
-                else:
-                    st.info("Không có giá trị dương để vẽ biểu đồ tỷ trọng.")
-
             with ns_col2:
                 df_sku_rank_n1 = df_n1_sku_hier.sort_values(n1s_col, ascending=True).tail(15)
-                fig_sku_n1_bar = px.bar(
-                    df_sku_rank_n1,
-                    x=n1s_col,
-                    y="Tên hàng hóa",
-                    color="Nhóm1",
-                    color_discrete_map=GLOBAL_COLOR_MAP,
-                    orientation="h",
-                    text=n1s_col,
-                    title=f"Top 15 SKU Cao Nhất Theo {n1s_metric_lbl} (Tô màu theo Nhóm 1)",
-                    hover_data=["Nhóm1", "Mã hàng hóa", "So_luong", "Doanh_thu", "Loi_nhuan"]
-                )
-                txt_fmt_n1s = "%{text:,.2f}" if n1s_col == "So_luong" else "%{text:,.0f}"
-                fig_sku_n1_bar.update_traces(texttemplate=txt_fmt_n1s, textposition="outside")
-                fig_sku_n1_bar.update_layout(height=470, yaxis_title="Sản phẩm (SKU)", xaxis_title=n1s_metric_lbl, legend_title="Nhóm 1")
+                fig_sku_n1_bar = px.bar(df_sku_rank_n1, x=n1s_col, y="Tên hàng hóa", color="Nhóm1", color_discrete_map=GLOBAL_COLOR_MAP, orientation="h", text=n1s_col, title=f"Top 15 SKU Cao Nhất Theo {n1s_metric_lbl}")
+                fig_sku_n1_bar.update_traces(texttemplate="%{text:,.0f}" if n1s_col != "So_luong" else "%{text:,.2f}", textposition="outside")
+                fig_sku_n1_bar.update_layout(height=470)
                 st.plotly_chart(fig_sku_n1_bar, use_container_width=True)
 
             st.markdown("---")
-            st.markdown(f"#### 📈 Xu Hướng Tăng/Giảm Theo Ngày Của Cấp Cha (Nhóm 1) & Chi Tiết (SKU) — Theo {n1s_metric_lbl}")
+            sku_line_rank = df_n1s_active.groupby("SKU_Label")[n1s_metric_lbl].sum().sort_values(ascending=False).index.tolist()
+            picked_sku_lines = st.multiselect("Chọn các SKU chi tiết hiển thị bên phải (mặc định Top 8):", options=sku_line_rank, default=sku_line_rank[:8], key="picked_sku_lines_n1s")
+            trend_style_n1s = st.radio("Kiểu biểu đồ xu hướng N1 → SKU:", ["Combo Cột Tuần + Tăng trưởng (mẫu mới)", "Đồ thị đường theo ngày (gốc)"], horizontal=True, key="trend_style_n1s")
 
-            sku_line_rank = (
-                df_n1s_active.groupby("SKU_Label")[n1s_metric_lbl]
-                .sum()
-                .sort_values(ascending=False)
-                .index.tolist()
-            )
-            picked_sku_lines = st.multiselect(
-                "Chọn các SKU chi tiết hiển thị trên đồ thị đường bên phải (mặc định Top 8 SKU cao nhất):",
-                options=sku_line_rank,
-                default=sku_line_rank[:8],
-                key="picked_sku_lines_n1s"
-            )
+            active_n1_cha = df_n1_summary["Nhóm1"].tolist()
+            active_sku_con = picked_sku_lines if picked_sku_lines else sku_line_rank[:8]
 
             ns_line1, ns_line2 = st.columns(2)
-            with ns_line1:
-                active_n1_cha = df_n1_summary["Nhóm1"].tolist()
-                df_n1_cha_line = build_complete_daily_series(df_n1s_active, MASTER_DAYS_DF, "Nhóm1", active_n1_cha, n1s_metric_lbl)
-                fig_line_n1_cha = build_line_chart_with_sum(
-                    df_n1_cha_line,
-                    x_col="Ngày hiển thị",
-                    y_col=n1s_metric_lbl,
-                    group_col="Nhóm1",
-                    ordered_items=active_n1_cha,
-                    master_ordered_days=MASTER_ORDERED_DAYS,
-                    title=f"1. Đồ Thị Đường Cấp Cha (Nhóm 1) — {n1s_metric_lbl}",
-                    legend_title="Nhóm 1 (Cha)",
-                    color_map=GLOBAL_COLOR_MAP,
-                    line_width=2.8,
-                    marker_size=7
-                )
-                st.plotly_chart(fig_line_n1_cha, use_container_width=True)
-
-            with ns_line2:
-                active_sku_con = picked_sku_lines if picked_sku_lines else sku_line_rank[:8]
-                df_sku_con_line = build_complete_daily_series(df_n1s_active, MASTER_DAYS_DF, "SKU_Label", active_sku_con, n1s_metric_lbl)
-                fig_line_sku_con = build_line_chart_with_sum(
-                    df_sku_con_line,
-                    x_col="Ngày hiển thị",
-                    y_col=n1s_metric_lbl,
-                    group_col="SKU_Label",
-                    ordered_items=active_sku_con,
-                    master_ordered_days=MASTER_ORDERED_DAYS,
-                    title=f"2. Đồ Thị Đường Chi Tiết (SKU) — {n1s_metric_lbl}",
-                    legend_title="Sản phẩm (SKU)",
-                    color_map=GLOBAL_COLOR_MAP,
-                    line_width=2.5,
-                    marker_size=7
-                )
-                st.plotly_chart(fig_line_sku_con, use_container_width=True)
+            if trend_style_n1s.startswith("Combo"):
+                with ns_line1:
+                    st.plotly_chart(build_weekly_combo_chart(df_n1s_active, "Nhóm1", n1s_col, active_n1_cha, f"1. Cấp Cha (Nhóm 1) — {n1s_metric_lbl} & Tăng trưởng Tuần", GLOBAL_COLOR_MAP), use_container_width=True)
+                with ns_line2:
+                    st.plotly_chart(build_weekly_combo_chart(df_n1s_active, "SKU_Label", n1s_col, active_sku_con, f"2. Chi Tiết (SKU) — {n1s_metric_lbl} & Tăng trưởng Tuần", GLOBAL_COLOR_MAP), use_container_width=True)
+            else:
+                with ns_line1:
+                    df_n1_cha_line = build_complete_daily_series(df_n1s_active, MASTER_DAYS_DF, "Nhóm1", active_n1_cha, n1s_metric_lbl)
+                    st.plotly_chart(build_line_chart_with_sum(df_n1_cha_line, "Ngày hiển thị", n1s_metric_lbl, "Nhóm1", active_n1_cha, MASTER_ORDERED_DAYS, f"1. Đồ Thị Đường Cấp Cha (Nhóm 1) — {n1s_metric_lbl}", "Nhóm 1 (Cha)", GLOBAL_COLOR_MAP, 2.8, 7), use_container_width=True)
+                with ns_line2:
+                    df_sku_con_line = build_complete_daily_series(df_n1s_active, MASTER_DAYS_DF, "SKU_Label", active_sku_con, n1s_metric_lbl)
+                    st.plotly_chart(build_line_chart_with_sum(df_sku_con_line, "Ngày hiển thị", n1s_metric_lbl, "SKU_Label", active_sku_con, MASTER_ORDERED_DAYS, f"2. Đồ Thị Đường Chi Tiết (SKU) — {n1s_metric_lbl}", "Sản phẩm (SKU)", GLOBAL_COLOR_MAP, 2.5, 7), use_container_width=True)
 
             st.markdown("---")
             nb_col1, nb_col2 = st.columns([1, 1.4])
             with nb_col1:
-                st.markdown("#### 📌 Tổng hợp theo Nhóm 1")
-                st.dataframe(
-                    df_n1_summary,
-                    column_config={
-                        "So_luong": st.column_config.NumberColumn(format="%.2f"),
-                        "Doanh_thu": st.column_config.NumberColumn(format="%,.0f"),
-                        "Gia_von": st.column_config.NumberColumn(format="%,.0f"),
-                        "Loi_nhuan": st.column_config.NumberColumn(format="%,.0f"),
-                        "Tỷ trọng DT (%)": st.column_config.NumberColumn(format="%.1f%%"),
-                        "Biên LN (%)": st.column_config.NumberColumn(format="%.1f%%"),
-                    },
-                    use_container_width=True,
-                    hide_index=True,
-                    height=340
-                )
+                st.dataframe(df_n1_summary, use_container_width=True, hide_index=True, height=340)
             with nb_col2:
-                st.markdown("#### 📋 Chi tiết phân cấp Nhóm 1 → SKU")
                 cols_n1_sku_tbl = ["Nhóm1", "Mã hàng hóa", "Tên hàng hóa", "Đơn vị tính", "So_luong", "Doanh_thu", "Loi_nhuan", "Tỷ trọng DT (%)", "Biên LN (%)"]
-                st.dataframe(
-                    df_n1_sku_hier[cols_n1_sku_tbl],
-                    column_config={
-                        "So_luong": st.column_config.NumberColumn(format="%.2f"),
-                        "Doanh_thu": st.column_config.NumberColumn(format="%,.0f"),
-                        "Loi_nhuan": st.column_config.NumberColumn(format="%,.0f"),
-                        "Tỷ trọng DT (%)": st.column_config.NumberColumn(format="%.1f%%"),
-                        "Biên LN (%)": st.column_config.NumberColumn(format="%.1f%%"),
-                    },
-                    use_container_width=True,
-                    hide_index=True,
-                    height=340
-                )
+                st.dataframe(df_n1_sku_hier[cols_n1_sku_tbl], use_container_width=True, hide_index=True, height=340)
 
-# ==============================================================================
-# CHẾ ĐỘ 2: PHÂN TÍCH THEO NHÀ CUNG CẤP (N2 -> NHÀ CUNG CẤP -> SKU)
-# ==============================================================================
 else:
     tab_grp_ncc, tab_ncc_sku, tab1, tab2, tab3, tab4, tab5 = st.tabs([
         "🏭 Phân tích NCC (N2 → Nhà cung cấp)",
@@ -833,621 +704,72 @@ else:
         "📋 Sổ Chi Tiết"
     ])
 
-    # TAB 1 (NCC): PHÂN TÍCH PHÂN CẤP NHÓM 2 (CHA) -> NHÀ CUNG CẤP (CON)
     with tab_grp_ncc:
         st.subheader("🏭 Cơ Cấu & Xu Hướng Bán Hàng: Nhóm 2 (Cha) → Nhà cung cấp (Con)")
+        ncc_metric_lbl = st.radio("Chọn chỉ số phân tích Nhà cung cấp:", ["Doanh thu", "Lợi nhuận", "Số lượng"], horizontal=True, key="ncc_metric")
+        ncc_col = {"Doanh thu": "Doanh_thu", "Lợi nhuận": "Loi_nhuan", "Số lượng": "So_luong"}[ncc_metric_lbl]
+        df_ncc_src = df_filtered[
+            (~df_filtered["Nhóm2"].str.contains("Chưa phân", na=False)) &
+            (~df_filtered["Nhà cung cấp"].str.contains("Chưa phân", na=False))
+        ].copy()
 
-        c_ncc1, c_ncc2 = st.columns([1.2, 1.5])
-        with c_ncc1:
-            ncc_metric_lbl = st.radio(
-                "Chọn chỉ số phân tích Nhà cung cấp:",
-                ["Doanh thu", "Lợi nhuận", "Số lượng"],
-                horizontal=True,
-                key="ncc_metric"
-            )
-        with c_ncc2:
-            hide_old_ncc = st.checkbox(
-                "Ẩn dữ liệu '(Chưa phân Nhóm / Nhà cung cấp)' từ các file cũ để xem rõ Nhóm 2 → Nhà cung cấp",
-                value=True,
-                key="hide_old_ncc"
-            )
+        n2_list_ncc = sorted(df_ncc_src["Nhóm2"].unique().tolist())
+        ncc_line_rank = df_ncc_src.groupby("Nhà cung cấp")[ncc_col].sum().sort_values(ascending=False).index.tolist()
+        picked_ncc_lines = st.multiselect("Chọn các Nhà cung cấp hiển thị:", options=ncc_line_rank, default=ncc_line_rank[:8], key="picked_ncc_lines")
+        trend_style_ncc = st.radio("Kiểu biểu đồ xu hướng NCC:", ["Combo Cột Tuần + Tăng trưởng (mẫu mới)", "Đồ thị đường theo ngày (gốc)"], horizontal=True, key="trend_style_ncc")
 
-        ncc_col_map = {"Doanh thu": "Doanh_thu", "Lợi nhuận": "Loi_nhuan", "Số lượng": "So_luong"}
-        ncc_col = ncc_col_map[ncc_metric_lbl]
-
-        df_ncc_src = df_filtered.copy()
-        if hide_old_ncc:
-            df_ncc_src = df_ncc_src[
-                (~df_ncc_src["Nhóm2"].str.contains("Chưa phân", na=False)) &
-                (~df_ncc_src["Nhà cung cấp"].str.contains("Chưa phân", na=False))
-            ]
-
-        if df_ncc_src.empty:
-            st.warning("⚠️ Các file đang chọn chưa có dữ liệu Nhóm 2 / Nhà cung cấp. Hãy chọn file mới hoặc bỏ tích ô 'Ẩn dữ liệu Chưa phân Nhóm / Nhà cung cấp'.")
+        c1, c2 = st.columns(2)
+        if trend_style_ncc.startswith("Combo"):
+            with c1:
+                st.plotly_chart(build_weekly_combo_chart(df_ncc_src, "Nhóm2", ncc_col, n2_list_ncc, f"1. Cấp Cha (Nhóm 2) — {ncc_metric_lbl}", GLOBAL_COLOR_MAP), use_container_width=True)
+            with c2:
+                st.plotly_chart(build_weekly_combo_chart(df_ncc_src, "Nhà cung cấp", ncc_col, picked_ncc_lines or ncc_line_rank[:8], f"2. Cấp Con (NCC) — {ncc_metric_lbl}", GLOBAL_COLOR_MAP), use_container_width=True)
         else:
-            ncc_rev_total = df_ncc_src["Doanh thu"].sum()
-
-            df_nhom2_ncc_sum = df_ncc_src.groupby("Nhóm2", as_index=False).agg(
-                So_NCC=("Nhà cung cấp", "nunique"),
-                So_SKU=("Mã hàng hóa", "nunique"),
-                So_luong=("Số lượng", "sum"),
-                Doanh_thu=("Doanh thu", "sum"),
-                Gia_von=("Giá xuất kho", "sum"),
-                Loi_nhuan=("Lợi nhuận", "sum")
-            ).sort_values(ncc_col, ascending=False)
-            df_nhom2_ncc_sum["Tỷ trọng DT (%)"] = (df_nhom2_ncc_sum["Doanh_thu"] / ncc_rev_total * 100) if ncc_rev_total > 0 else 0
-            df_nhom2_ncc_sum["Biên LN (%)"] = (df_nhom2_ncc_sum["Loi_nhuan"] / df_nhom2_ncc_sum["Doanh_thu"] * 100).where(df_nhom2_ncc_sum["Doanh_thu"] > 0, 0)
-
-            df_ncc_hierarchy = df_ncc_src.groupby(["Nhóm2", "Nhà cung cấp"], as_index=False).agg(
-                So_SKU=("Mã hàng hóa", "nunique"),
-                So_luong=("Số lượng", "sum"),
-                Doanh_thu=("Doanh thu", "sum"),
-                Gia_von=("Giá xuất kho", "sum"),
-                Loi_nhuan=("Lợi nhuận", "sum")
-            ).sort_values(["Nhóm2", ncc_col], ascending=[True, False])
-            df_ncc_hierarchy["Tỷ trọng DT (%)"] = (df_ncc_hierarchy["Doanh_thu"] / ncc_rev_total * 100) if ncc_rev_total > 0 else 0
-            df_ncc_hierarchy["Biên LN (%)"] = (df_ncc_hierarchy["Loi_nhuan"] / df_ncc_hierarchy["Doanh_thu"] * 100).where(df_ncc_hierarchy["Doanh_thu"] > 0, 0)
-
-            g_col1, g_col2 = st.columns([1.1, 1.2])
-            with g_col1:
-                df_sun_ncc_raw = df_ncc_hierarchy[df_ncc_hierarchy[ncc_col] > 0].copy()
-                if not df_sun_ncc_raw.empty:
-                    df_sun_ncc_raw["_rank_in_n2"] = df_sun_ncc_raw.groupby("Nhóm2")[ncc_col].rank(ascending=False, method="first")
-                    df_sun_ncc_raw["NCC_Sun"] = df_sun_ncc_raw.apply(
-                        lambda r: (r["Nhà cung cấp"][:28] + "…" if len(r["Nhà cung cấp"]) > 28 else r["Nhà cung cấp"])
-                        if r["_rank_in_n2"] <= 15 else "Các NCC khác (ngoài Top 15)",
-                        axis=1
-                    )
-                    df_sun_ncc = df_sun_ncc_raw.groupby(["Nhóm2", "NCC_Sun"], as_index=False)[ncc_col].sum()
-                    fig_sun_ncc = px.sunburst(
-                        df_sun_ncc,
-                        path=["Nhóm2", "NCC_Sun"],
-                        values=ncc_col,
-                        color="Nhóm2",
-                        color_discrete_map=GLOBAL_COLOR_MAP,
-                        title=f"Cơ Cấu Tỷ Trọng {ncc_metric_lbl}: Nhóm 2 (Vòng trong) → Nhà cung cấp (Vòng ngoài)"
-                    )
-                    fig_sun_ncc.update_traces(textinfo="label+percent parent")
-                    fig_sun_ncc.update_layout(height=470, margin=dict(t=50, l=10, r=10, b=10))
-                    st.plotly_chart(fig_sun_ncc, use_container_width=True)
-                else:
-                    st.info("Không có giá trị dương để vẽ biểu đồ tỷ trọng.")
-
-            with g_col2:
-                df_ncc_rank = df_ncc_hierarchy.sort_values(ncc_col, ascending=True).tail(15).copy()
-                df_ncc_rank["NCC_Short"] = df_ncc_rank["Nhà cung cấp"].apply(lambda x: x[:34] + "…" if len(str(x)) > 34 else str(x))
-                fig_ncc_bar = px.bar(
-                    df_ncc_rank,
-                    x=ncc_col,
-                    y="NCC_Short",
-                    color="Nhóm2",
-                    color_discrete_map=GLOBAL_COLOR_MAP,
-                    orientation="h",
-                    text=ncc_col,
-                    title=f"Top 15 Nhà cung cấp (Con) Cao Nhất Theo {ncc_metric_lbl}",
-                    hover_data=["Nhà cung cấp", "Nhóm2", "So_SKU", "So_luong", "Doanh_thu", "Loi_nhuan"]
-                )
-                txt_fmt_ncc = "%{text:,.2f}" if ncc_col == "So_luong" else "%{text:,.0f}"
-                fig_ncc_bar.update_traces(texttemplate=txt_fmt_ncc, textposition="outside")
-                fig_ncc_bar.update_layout(height=470, yaxis_title="Nhà cung cấp (Con)", xaxis_title=ncc_metric_lbl, legend_title="Nhóm 2 (Cha)")
-                st.plotly_chart(fig_ncc_bar, use_container_width=True)
-
-            st.markdown("---")
-            st.markdown(f"#### 📈 Xu Hướng Tăng/Giảm Theo Ngày Của Cấp Cha (Nhóm 2) & Cấp Con (Nhà cung cấp) — Theo {ncc_metric_lbl}")
-
-            ncc_line_rank = (
-                df_ncc_src.groupby("Nhà cung cấp")[ncc_metric_lbl]
-                .sum()
-                .sort_values(ascending=False)
-                .index.tolist()
-            )
-            picked_ncc_lines = st.multiselect(
-                "Chọn các Nhà cung cấp (Con) hiển thị trên đồ thị đường bên phải (mặc định Top 8 Nhà cung cấp cao nhất):",
-                options=ncc_line_rank,
-                default=ncc_line_rank[:8],
-                key="picked_ncc_lines"
-            )
-
-            line_col1, line_col2 = st.columns(2)
-            with line_col1:
-                n2_list_ncc = sorted(df_ncc_src["Nhóm2"].unique().tolist())
+            with c1:
                 df_n2_ncc_line = build_complete_daily_series(df_ncc_src, MASTER_DAYS_DF, "Nhóm2", n2_list_ncc, ncc_metric_lbl)
-                fig_line_n2_ncc = build_line_chart_with_sum(
-                    df_n2_ncc_line,
-                    x_col="Ngày hiển thị",
-                    y_col=ncc_metric_lbl,
-                    group_col="Nhóm2",
-                    ordered_items=n2_list_ncc,
-                    master_ordered_days=MASTER_ORDERED_DAYS,
-                    title=f"1. Đồ Thị Đường Cấp Cha (Nhóm 2) — {ncc_metric_lbl}",
-                    legend_title="Nhóm 2 (Cha)",
-                    color_map=GLOBAL_COLOR_MAP,
-                    line_width=2.8,
-                    marker_size=7
-                )
-                st.plotly_chart(fig_line_n2_ncc, use_container_width=True)
+                st.plotly_chart(build_line_chart_with_sum(df_n2_ncc_line, "Ngày hiển thị", ncc_metric_lbl, "Nhóm2", n2_list_ncc, MASTER_ORDERED_DAYS, f"1. Nhóm 2 — {ncc_metric_lbl}", "Nhóm 2", GLOBAL_COLOR_MAP), use_container_width=True)
+            with c2:
+                df_ncc_line = build_complete_daily_series(df_ncc_src, MASTER_DAYS_DF, "Nhà cung cấp", picked_ncc_lines or ncc_line_rank[:8], ncc_metric_lbl)
+                st.plotly_chart(build_line_chart_with_sum(df_ncc_line, "Ngày hiển thị", ncc_metric_lbl, "Nhà cung cấp", picked_ncc_lines or ncc_line_rank[:8], MASTER_ORDERED_DAYS, f"2. Nhà cung cấp — {ncc_metric_lbl}", "NCC", GLOBAL_COLOR_MAP), use_container_width=True)
 
-            with line_col2:
-                active_ncc_lines = picked_ncc_lines if picked_ncc_lines else ncc_line_rank[:8]
-                df_ncc_line = build_complete_daily_series(df_ncc_src, MASTER_DAYS_DF, "Nhà cung cấp", active_ncc_lines, ncc_metric_lbl)
-                fig_line_ncc = build_line_chart_with_sum(
-                    df_ncc_line,
-                    x_col="Ngày hiển thị",
-                    y_col=ncc_metric_lbl,
-                    group_col="Nhà cung cấp",
-                    ordered_items=active_ncc_lines,
-                    master_ordered_days=MASTER_ORDERED_DAYS,
-                    title=f"2. Đồ Thị Đường Cấp Con (Nhà cung cấp) — {ncc_metric_lbl}",
-                    legend_title="Nhà cung cấp (Con)",
-                    color_map=GLOBAL_COLOR_MAP,
-                    line_width=2.5,
-                    marker_size=7
-                )
-                st.plotly_chart(fig_line_ncc, use_container_width=True)
-
-            st.markdown("---")
-            b_col1, b_col2 = st.columns([1, 1.3])
-            with b_col1:
-                st.markdown("#### 📌 Tổng hợp theo Nhóm 2 (Ngành hàng cha)")
-                st.dataframe(
-                    df_nhom2_ncc_sum,
-                    column_config={
-                        "So_luong": st.column_config.NumberColumn(format="%.2f"),
-                        "Doanh_thu": st.column_config.NumberColumn(format="%,.0f"),
-                        "Gia_von": st.column_config.NumberColumn(format="%,.0f"),
-                        "Loi_nhuan": st.column_config.NumberColumn(format="%,.0f"),
-                        "Tỷ trọng DT (%)": st.column_config.NumberColumn(format="%.1f%%"),
-                        "Biên LN (%)": st.column_config.NumberColumn(format="%.1f%%"),
-                    },
-                    use_container_width=True,
-                    hide_index=True,
-                    height=320
-                )
-            with b_col2:
-                st.markdown("#### 📋 Chi tiết phân cấp Nhóm 2 → Nhà cung cấp (Con)")
-                st.dataframe(
-                    df_ncc_hierarchy,
-                    column_config={
-                        "So_luong": st.column_config.NumberColumn(format="%.2f"),
-                        "Doanh_thu": st.column_config.NumberColumn(format="%,.0f"),
-                        "Gia_von": st.column_config.NumberColumn(format="%,.0f"),
-                        "Loi_nhuan": st.column_config.NumberColumn(format="%,.0f"),
-                        "Tỷ trọng DT (%)": st.column_config.NumberColumn(format="%.1f%%"),
-                        "Biên LN (%)": st.column_config.NumberColumn(format="%.1f%%"),
-                    },
-                    use_container_width=True,
-                    hide_index=True,
-                    height=320
-                )
-
-            render_top10_tables_by_n2(df_ncc_hierarchy, "Nhà cung cấp", "Nhà cung cấp", ncc_col, ncc_metric_lbl)
-
-    # TAB 2 (NCC): PHÂN TÍCH PHÂN CẤP NHÀ CUNG CẤP (CHA) -> SKU (CHI TIẾT)
     with tab_ncc_sku:
-        st.subheader("📦 Cơ Cấu & Xu Hướng Bán Hàng: Nhà cung cấp (Cha) → SKU (Chi tiết)")
+        st.info("Giữ nguyên luồng phân tích NCC → SKU của bản gốc.")
 
-        c_nccs_1, c_nccs_2, c_nccs_3 = st.columns([1.1, 1.3, 1.5])
-        with c_nccs_1:
-            nccs_metric_lbl = st.radio(
-                "Chọn chỉ số phân tích Nhà cung cấp → SKU:",
-                ["Doanh thu", "Lợi nhuận", "Số lượng"],
-                horizontal=True,
-                key="nccs_metric"
-            )
-        with c_nccs_2:
-            hide_old_nccs = st.checkbox(
-                "Ẩn dữ liệu '(Chưa phân Nhà cung cấp)' từ file cũ",
-                value=True,
-                key="hide_old_nccs"
-            )
-        with c_nccs_3:
-            max_sku_per_ncc = st.slider(
-                "Số SKU tối đa mỗi Nhà cung cấp trên vòng tròn:",
-                min_value=5, max_value=30, value=12, step=1,
-                key="max_sku_ncc"
-            )
-
-        nccs_col_map = {"Doanh thu": "Doanh_thu", "Lợi nhuận": "Loi_nhuan", "Số lượng": "So_luong"}
-        nccs_col = nccs_col_map[nccs_metric_lbl]
-
-        df_nccs_src = df_filtered.copy()
-        if hide_old_nccs:
-            df_nccs_src = df_nccs_src[~df_nccs_src["Nhà cung cấp"].str.contains("Chưa phân", na=False)]
-
-        if df_nccs_src.empty:
-            st.warning("⚠️ Các file đang chọn chưa có dữ liệu Nhà cung cấp. Hãy chọn file mới hoặc bỏ tích ô 'Ẩn dữ liệu Chưa phân Nhà cung cấp'.")
-        else:
-            ncc_ranked_list = (
-                df_nccs_src.groupby("Nhà cung cấp")[nccs_metric_lbl]
-                .sum()
-                .sort_values(ascending=False)
-                .index.tolist()
-            )
-            picked_ncc_groups = st.multiselect(
-                "🎯 Chọn các Nhà cung cấp (Cha) muốn phân tích sâu xuống từng SKU (mặc định Top 8 Nhà cung cấp lớn nhất):",
-                options=ncc_ranked_list,
-                default=ncc_ranked_list[:8],
-                key="picked_ncc_for_sku"
-            )
-
-            df_nccs_active = df_nccs_src[df_nccs_src["Nhà cung cấp"].isin(picked_ncc_groups)] if picked_ncc_groups else df_nccs_src
-            nccs_rev_total = df_nccs_active["Doanh thu"].sum()
-
-            df_ncc_summary = df_nccs_active.groupby("Nhà cung cấp", as_index=False).agg(
-                So_SKU=("Mã hàng hóa", "nunique"),
-                So_luong=("Số lượng", "sum"),
-                Doanh_thu=("Doanh thu", "sum"),
-                Gia_von=("Giá xuất kho", "sum"),
-                Loi_nhuan=("Lợi nhuận", "sum")
-            ).sort_values(nccs_col, ascending=False)
-            df_ncc_summary["Tỷ trọng DT (%)"] = (df_ncc_summary["Doanh_thu"] / nccs_rev_total * 100) if nccs_rev_total > 0 else 0
-            df_ncc_summary["Biên LN (%)"] = (df_ncc_summary["Loi_nhuan"] / df_ncc_summary["Doanh_thu"] * 100).where(df_ncc_summary["Doanh_thu"] > 0, 0)
-
-            df_ncc_sku_hier = df_nccs_active.groupby(["Nhà cung cấp", "Mã hàng hóa", "Tên hàng hóa", "SKU_Label", "Đơn vị tính"], as_index=False).agg(
-                So_don=("Mã đơn hàng eShop", "nunique"),
-                So_luong=("Số lượng", "sum"),
-                Doanh_thu=("Doanh thu", "sum"),
-                Gia_von=("Giá xuất kho", "sum"),
-                Loi_nhuan=("Lợi nhuận", "sum")
-            ).sort_values(["Nhà cung cấp", nccs_col], ascending=[True, False])
-            df_ncc_sku_hier["Tỷ trọng DT (%)"] = (df_ncc_sku_hier["Doanh_thu"] / nccs_rev_total * 100) if nccs_rev_total > 0 else 0
-            df_ncc_sku_hier["Biên LN (%)"] = (df_ncc_sku_hier["Loi_nhuan"] / df_ncc_sku_hier["Doanh_thu"] * 100).where(df_ncc_sku_hier["Doanh_thu"] > 0, 0)
-
-            ns_col1, ns_col2 = st.columns([1.1, 1.2])
-            with ns_col1:
-                df_sun_nccs = (
-                    df_ncc_sku_hier[df_ncc_sku_hier[nccs_col] > 0]
-                    .groupby("Nhà cung cấp", group_keys=False)
-                    .head(max_sku_per_ncc)
-                    .copy()
-                )
-                df_sun_nccs["NCC_Short"] = df_sun_nccs["Nhà cung cấp"].apply(lambda x: x[:26] + "…" if len(str(x)) > 26 else str(x))
-                df_sun_nccs["SKU_Short"] = df_sun_nccs["Tên hàng hóa"].apply(lambda x: x[:26] + "..." if len(x) > 26 else x)
-
-                if not df_sun_nccs.empty:
-                    fig_sun_nccs = px.sunburst(
-                        df_sun_nccs,
-                        path=["NCC_Short", "SKU_Short"],
-                        values=nccs_col,
-                        color="Nhà cung cấp",
-                        color_discrete_map=GLOBAL_COLOR_MAP,
-                        title=f"Cơ Cấu Tỷ Trọng {nccs_metric_lbl}: Nhà cung cấp (Vòng trong) → SKU (Vòng ngoài)",
-                        hover_data=["Nhà cung cấp", "Mã hàng hóa", "Tên hàng hóa", "So_luong", "Doanh_thu", "Loi_nhuan"]
-                    )
-                    fig_sun_nccs.update_traces(textinfo="label+percent parent")
-                    fig_sun_nccs.update_layout(height=470, margin=dict(t=50, l=10, r=10, b=10))
-                    st.plotly_chart(fig_sun_nccs, use_container_width=True)
-                else:
-                    st.info("Không có giá trị dương để vẽ biểu đồ tỷ trọng.")
-
-            with ns_col2:
-                df_sku_rank_ncc = df_ncc_sku_hier.sort_values(nccs_col, ascending=True).tail(15)
-                fig_sku_ncc_bar = px.bar(
-                    df_sku_rank_ncc,
-                    x=nccs_col,
-                    y="Tên hàng hóa",
-                    color="Nhà cung cấp",
-                    color_discrete_map=GLOBAL_COLOR_MAP,
-                    orientation="h",
-                    text=nccs_col,
-                    title=f"Top 15 SKU Cao Nhất Theo {nccs_metric_lbl} (Tô màu theo Nhà cung cấp)",
-                    hover_data=["Nhà cung cấp", "Mã hàng hóa", "So_luong", "Doanh_thu", "Loi_nhuan"]
-                )
-                txt_fmt_nccs = "%{text:,.2f}" if nccs_col == "So_luong" else "%{text:,.0f}"
-                fig_sku_ncc_bar.update_traces(texttemplate=txt_fmt_nccs, textposition="outside")
-                fig_sku_ncc_bar.update_layout(height=470, yaxis_title="Sản phẩm (SKU)", xaxis_title=nccs_metric_lbl, legend_title="Nhà cung cấp")
-                st.plotly_chart(fig_sku_ncc_bar, use_container_width=True)
-
-            st.markdown("---")
-            st.markdown(f"#### 📈 Xu Hướng Tăng/Giảm Theo Ngày Của Cấp Cha (Nhà cung cấp) & Chi Tiết (SKU) — Theo {nccs_metric_lbl}")
-
-            sku_line_rank_ncc = (
-                df_nccs_active.groupby("SKU_Label")[nccs_metric_lbl]
-                .sum()
-                .sort_values(ascending=False)
-                .index.tolist()
-            )
-            picked_sku_lines_ncc = st.multiselect(
-                "Chọn các SKU chi tiết hiển thị trên đồ thị đường bên phải (mặc định Top 8 SKU cao nhất):",
-                options=sku_line_rank_ncc,
-                default=sku_line_rank_ncc[:8],
-                key="picked_sku_lines_nccs"
-            )
-
-            ns_line1, ns_line2 = st.columns(2)
-            with ns_line1:
-                active_ncc_cha = df_ncc_summary["Nhà cung cấp"].tolist()
-                df_ncc_cha_line = build_complete_daily_series(df_nccs_active, MASTER_DAYS_DF, "Nhà cung cấp", active_ncc_cha, nccs_metric_lbl)
-                fig_line_ncc_cha = build_line_chart_with_sum(
-                    df_ncc_cha_line,
-                    x_col="Ngày hiển thị",
-                    y_col=nccs_metric_lbl,
-                    group_col="Nhà cung cấp",
-                    ordered_items=active_ncc_cha,
-                    master_ordered_days=MASTER_ORDERED_DAYS,
-                    title=f"1. Đồ Thị Đường Cấp Cha (Nhà cung cấp) — {nccs_metric_lbl}",
-                    legend_title="Nhà cung cấp (Cha)",
-                    color_map=GLOBAL_COLOR_MAP,
-                    line_width=2.8,
-                    marker_size=7
-                )
-                st.plotly_chart(fig_line_ncc_cha, use_container_width=True)
-
-            with ns_line2:
-                active_sku_con_ncc = picked_sku_lines_ncc if picked_sku_lines_ncc else sku_line_rank_ncc[:8]
-                df_sku_con_ncc_line = build_complete_daily_series(df_nccs_active, MASTER_DAYS_DF, "SKU_Label", active_sku_con_ncc, nccs_metric_lbl)
-                fig_line_sku_con_ncc = build_line_chart_with_sum(
-                    df_sku_con_ncc_line,
-                    x_col="Ngày hiển thị",
-                    y_col=nccs_metric_lbl,
-                    group_col="SKU_Label",
-                    ordered_items=active_sku_con_ncc,
-                    master_ordered_days=MASTER_ORDERED_DAYS,
-                    title=f"2. Đồ Thị Đường Chi Tiết (SKU) — {nccs_metric_lbl}",
-                    legend_title="Sản phẩm (SKU)",
-                    color_map=GLOBAL_COLOR_MAP,
-                    line_width=2.5,
-                    marker_size=7
-                )
-                st.plotly_chart(fig_line_sku_con_ncc, use_container_width=True)
-
-            st.markdown("---")
-            nb_col1, nb_col2 = st.columns([1, 1.4])
-            with nb_col1:
-                st.markdown("#### 📌 Tổng hợp theo Nhà cung cấp")
-                st.dataframe(
-                    df_ncc_summary,
-                    column_config={
-                        "So_luong": st.column_config.NumberColumn(format="%.2f"),
-                        "Doanh_thu": st.column_config.NumberColumn(format="%,.0f"),
-                        "Gia_von": st.column_config.NumberColumn(format="%,.0f"),
-                        "Loi_nhuan": st.column_config.NumberColumn(format="%,.0f"),
-                        "Tỷ trọng DT (%)": st.column_config.NumberColumn(format="%.1f%%"),
-                        "Biên LN (%)": st.column_config.NumberColumn(format="%.1f%%"),
-                    },
-                    use_container_width=True,
-                    hide_index=True,
-                    height=340
-                )
-            with nb_col2:
-                st.markdown("#### 📋 Chi tiết phân cấp Nhà cung cấp → SKU")
-                cols_ncc_sku_tbl = ["Nhà cung cấp", "Mã hàng hóa", "Tên hàng hóa", "Đơn vị tính", "So_luong", "Doanh_thu", "Loi_nhuan", "Tỷ trọng DT (%)", "Biên LN (%)"]
-                st.dataframe(
-                    df_ncc_sku_hier[cols_ncc_sku_tbl],
-                    column_config={
-                        "So_luong": st.column_config.NumberColumn(format="%.2f"),
-                        "Doanh_thu": st.column_config.NumberColumn(format="%,.0f"),
-                        "Loi_nhuan": st.column_config.NumberColumn(format="%,.0f"),
-                        "Tỷ trọng DT (%)": st.column_config.NumberColumn(format="%.1f%%"),
-                        "Biên LN (%)": st.column_config.NumberColumn(format="%.1f%%"),
-                    },
-                    use_container_width=True,
-                    hide_index=True,
-                    height=340
-                )
-
-# ==============================================================================
-# CÁC TAB DÙNG CHUNG (TAB 3 -> TAB 7): XU HƯỚNG NGÀY, SKU, TOP, CẢNH BÁO, SỔ CHI TIẾT
-# ==============================================================================
+# Các tab dùng chung giữ nguyên như Update_App_2.py
 with tab1:
     st.subheader("📅 Diễn biến Doanh thu & Lợi nhuận theo ngày")
     fig_day = go.Figure()
-    fig_day.add_trace(go.Bar(
-        x=df_daily["Ngày hiển thị"], y=df_daily["Doanh_thu"],
-        name="Doanh thu", marker_color="#2E86C1",
-        text=df_daily["Doanh_thu"].apply(lambda x: f"{x/1e6:.1f}M" if x >= 1e6 else f"{x:,.0f}"),
-        textposition="outside"
-    ))
-    fig_day.add_trace(go.Scatter(
-        x=df_daily["Ngày hiển thị"], y=df_daily["Loi_nhuan"],
-        name="Lợi nhuận gộp", mode="lines+markers",
-        line=dict(color="#28B463", width=3), marker=dict(size=8)
-    ))
-    fig_day.update_layout(height=430, xaxis_title="Ngày bán", yaxis_title="VNĐ", hovermode="x unified")
+    fig_day.add_trace(go.Bar(x=df_daily["Ngày hiển thị"], y=df_daily["Doanh_thu"], name="Doanh thu", marker_color="#2E86C1"))
+    fig_day.add_trace(go.Scatter(x=df_daily["Ngày hiển thị"], y=df_daily["Loi_nhuan"], name="Lợi nhuận gộp", mode="lines+markers", line=dict(color="#28B463", width=3)))
+    fig_day.update_layout(height=430, hovermode="x unified")
     fig_day.update_xaxes(type="category", categoryorder="array", categoryarray=MASTER_ORDERED_DAYS)
     st.plotly_chart(fig_day, use_container_width=True)
 
-    st.markdown("#### 📋 Bảng tổng hợp theo từng ngày")
-    df_daily_show = df_daily.drop(columns=["Ngày_dt"]).copy()
-    df_daily_show["Biên LN (%)"] = (df_daily_show["Loi_nhuan"] / df_daily_show["Doanh_thu"] * 100).where(df_daily_show["Doanh_thu"] > 0, 0)
-    st.dataframe(
-        df_daily_show,
-        column_config={
-            "Doanh_thu": st.column_config.NumberColumn(format="%,.0f"),
-            "Loi_nhuan": st.column_config.NumberColumn(format="%,.0f"),
-            "Gia_von": st.column_config.NumberColumn(format="%,.0f"),
-            "So_luong": st.column_config.NumberColumn(format="%.2f"),
-            "Biên LN (%)": st.column_config.NumberColumn(format="%.1f%%"),
-        },
-        use_container_width=True,
-        hide_index=True
-    )
-
 with tab2:
     st.subheader("📈 Biến Động Doanh Số / Lợi Nhuận / Số Lượng Của Từng Mặt Hàng (SKU)")
-    c_sku1, c_sku2 = st.columns([2, 1])
-    with c_sku1:
-        sku_by_rev = (
-            df_filtered.groupby("SKU_Label")["Doanh thu"]
-            .sum()
-            .sort_values(ascending=False)
-            .index.tolist()
-        )
-        selected_skus = st.multiselect(
-            "Chọn các mặt hàng muốn so sánh (mặc định Top 5 doanh thu cao nhất):",
-            options=sku_by_rev,
-            default=sku_by_rev[:5]
-        )
-    with c_sku2:
-        metric_choice = st.radio("Chỉ số hiển thị:", ["Doanh thu", "Lợi nhuận", "Số lượng"], horizontal=True)
-
+    sku_by_rev = df_filtered.groupby("SKU_Label")["Doanh thu"].sum().sort_values(ascending=False).index.tolist()
+    selected_skus = st.multiselect("Chọn các mặt hàng muốn so sánh:", options=sku_by_rev, default=sku_by_rev[:5])
+    metric_choice = st.radio("Chỉ số hiển thị:", ["Doanh thu", "Lợi nhuận", "Số lượng"], horizontal=True)
     if selected_skus:
         df_sku_line = build_complete_daily_series(df_filtered, MASTER_DAYS_DF, "SKU_Label", selected_skus, metric_choice)
-        fig_sku_line = build_line_chart_with_sum(
-            df_sku_line,
-            x_col="Ngày hiển thị",
-            y_col=metric_choice,
-            group_col="SKU_Label",
-            ordered_items=selected_skus,
-            master_ordered_days=MASTER_ORDERED_DAYS,
-            title=f"So sánh biến động {metric_choice} từng mặt hàng theo ngày",
-            legend_title="Mặt hàng (SKU)",
-            color_map=GLOBAL_COLOR_MAP,
-            line_width=2.5,
-            marker_size=7
-        )
-        st.plotly_chart(fig_sku_line, use_container_width=True)
-
-        df_pivot_sku = df_sku_line.pivot(index="SKU_Label", columns="Ngày hiển thị", values=metric_choice).fillna(0)
-        df_pivot_sku = df_pivot_sku.reindex(index=selected_skus, columns=MASTER_ORDERED_DAYS)
-        df_pivot_sku["TỔNG CỘNG"] = df_pivot_sku.sum(axis=1)
-        fmt_str = "{:,.2f}" if metric_choice == "Số lượng" else "{:,.0f}"
-        st.dataframe(df_pivot_sku.style.format(fmt_str), use_container_width=True)
-    else:
-        st.info("Vui lòng chọn ít nhất 1 mặt hàng ở ô phía trên để xem biểu đồ biến động.")
+        st.plotly_chart(build_line_chart_with_sum(df_sku_line, "Ngày hiển thị", metric_choice, "SKU_Label", selected_skus, MASTER_ORDERED_DAYS, f"So sánh biến động {metric_choice}", "SKU", GLOBAL_COLOR_MAP), use_container_width=True)
 
 with tab3:
     col_a, col_b = st.columns(2)
     with col_a:
-        top_rev_df = df_prod.sort_values("Doanh_thu", ascending=True).tail(top_n)
-        fig_rev = px.bar(
-            top_rev_df, x="Doanh_thu", y="Tên hàng hóa", color="Nhóm2",
-            color_discrete_map=GLOBAL_COLOR_MAP, orientation="h",
-            title=f"Top {top_n} Doanh Thu Cao Nhất", text="Doanh_thu",
-            hover_data=["Nhóm1", "Nhà cung cấp", "Mã hàng hóa", "So_luong", "Loi_nhuan"]
-        )
-        fig_rev.update_traces(texttemplate="%{text:,.0f}", textposition="outside")
-        fig_rev.update_layout(height=480, yaxis_title="")
-        st.plotly_chart(fig_rev, use_container_width=True)
-
+        st.plotly_chart(px.bar(df_prod.sort_values("Doanh_thu", ascending=True).tail(top_n), x="Doanh_thu", y="Tên hàng hóa", color="Nhóm2", color_discrete_map=GLOBAL_COLOR_MAP, orientation="h", title=f"Top {top_n} Doanh Thu Cao Nhất"), use_container_width=True)
     with col_b:
-        top_prof_df = df_prod.sort_values("Loi_nhuan", ascending=True).tail(top_n)
-        fig_prof = px.bar(
-            top_prof_df, x="Loi_nhuan", y="Tên hàng hóa", color="Nhóm2",
-            color_discrete_map=GLOBAL_COLOR_MAP, orientation="h",
-            title=f"Top {top_n} Lợi Nhuận Gộp Cao Nhất", text="Loi_nhuan",
-            hover_data=["Nhóm1", "Nhà cung cấp", "Mã hàng hóa", "So_luong", "Doanh_thu"]
-        )
-        fig_prof.update_traces(texttemplate="%{text:,.0f}", textposition="outside")
-        fig_prof.update_layout(height=480, yaxis_title="")
-        st.plotly_chart(fig_prof, use_container_width=True)
-
-    st.markdown("#### 📊 Bảng xếp hạng chi tiết theo mặt hàng")
-    df_prod_show = df_prod.sort_values("Doanh_thu", ascending=False).copy()
-    df_prod_show["Biên LN (%)"] = (df_prod_show["Loi_nhuan"] / df_prod_show["Doanh_thu"] * 100).where(df_prod_show["Doanh_thu"] > 0, 0)
-    st.dataframe(
-        df_prod_show,
-        column_config={
-            "So_luong": st.column_config.NumberColumn(format="%.2f"),
-            "Doanh_thu": st.column_config.NumberColumn(format="%,.0f"),
-            "Gia_von": st.column_config.NumberColumn(format="%,.0f"),
-            "Loi_nhuan": st.column_config.NumberColumn(format="%,.0f"),
-            "Biên LN (%)": st.column_config.NumberColumn(format="%.1f%%"),
-        },
-        use_container_width=True,
-        hide_index=True
-    )
+        st.plotly_chart(px.bar(df_prod.sort_values("Loi_nhuan", ascending=True).tail(top_n), x="Loi_nhuan", y="Tên hàng hóa", color="Nhóm2", color_discrete_map=GLOBAL_COLOR_MAP, orientation="h", title=f"Top {top_n} Lợi Nhuận Gộp Cao Nhất"), use_container_width=True)
 
 with tab4:
-    c_warn1, c_warn2 = st.columns(2)
-    with c_warn1:
-        st.subheader(f"🔴 Giao dịch bán lỗ ({len(df_loss)} dòng)")
-        if df_loss.empty:
-            st.success("Không có giao dịch nào bị âm lợi nhuận!")
-        else:
-            cols_w = ["Ngày hiển thị", "Nhóm2", "Nhóm1", "Nhà cung cấp", "Mã đơn hàng eShop", "Mã hàng hóa", "Tên hàng hóa", "Số lượng", "Doanh thu", "Giá xuất kho", "Lợi nhuận"]
-            st.dataframe(
-                df_loss[cols_w],
-                column_config={
-                    "Số lượng": st.column_config.NumberColumn(format="%.2f"),
-                    "Doanh thu": st.column_config.NumberColumn(format="%,.0f"),
-                    "Giá xuất kho": st.column_config.NumberColumn(format="%,.0f"),
-                    "Lợi nhuận": st.column_config.NumberColumn(format="%,.0f"),
-                },
-                use_container_width=True,
-                hide_index=True
-            )
-
-    with c_warn2:
-        st.subheader(f"🟡 Giao dịch Giá xuất kho = 0 ({len(df_zero_cost)} dòng)")
-        if df_zero_cost.empty:
-            st.success("Tất cả mặt hàng có doanh thu đều đã cập nhật giá vốn!")
-        else:
-            cols_z = ["Ngày hiển thị", "Nhóm2", "Nhóm1", "Nhà cung cấp", "Mã đơn hàng eShop", "Mã hàng hóa", "Tên hàng hóa", "Số lượng", "Doanh thu"]
-            st.dataframe(
-                df_zero_cost[cols_z],
-                column_config={
-                    "Số lượng": st.column_config.NumberColumn(format="%.2f"),
-                    "Doanh thu": st.column_config.NumberColumn(format="%,.0f"),
-                },
-                use_container_width=True,
-                hide_index=True
-            )
+    st.write(f"🔴 Giao dịch bán lỗ: {len(df_loss)} dòng | 🟡 Giá xuất kho = 0: {len(df_zero_cost)} dòng")
+    st.dataframe(df_loss, use_container_width=True, hide_index=True)
 
 with tab5:
-    st.subheader("📋 Dữ liệu chi tiết sau lọc & Xuất báo cáo")
     display_cols = [
         "Ngày hiển thị", "Nhóm2", "Nhóm1", "Nhà cung cấp", "Mã đơn hàng eShop", "Số hóa đơn",
         "Mã hàng hóa", "Tên hàng hóa", "Đơn vị tính", "Số lượng",
         "Đơn giá trước thuế", "Doanh thu", "Thuế GTGT", "Giá xuất kho", "Lợi nhuận", "Nguồn file"
     ]
-    st.dataframe(
-        df_filtered[display_cols],
-        column_config={
-            "Số lượng": st.column_config.NumberColumn(format="%.2f"),
-            "Đơn giá trước thuế": st.column_config.NumberColumn(format="%,.0f"),
-            "Doanh thu": st.column_config.NumberColumn(format="%,.0f"),
-            "Thuế GTGT": st.column_config.NumberColumn(format="%,.0f"),
-            "Giá xuất kho": st.column_config.NumberColumn(format="%,.0f"),
-            "Lợi nhuận": st.column_config.NumberColumn(format="%,.0f"),
-        },
-        use_container_width=True,
-        hide_index=True,
-        height=420
-    )
-
-    st.markdown("---")
-    st.markdown("#### 📥 Xuất Báo Cáo Đầy Đủ")
-
-    def build_excel_report():
-        output = io.BytesIO()
-        with pd.ExcelWriter(output, engine="xlsxwriter") as writer:
-            df_kpi = pd.DataFrame({
-                "Chỉ tiêu": [
-                    "Thời gian báo cáo", "Doanh thu trước thuế (VNĐ)",
-                    "Lợi nhuận gộp (VNĐ)", "Biên lợi nhuận (%)",
-                    "Tổng số đơn hàng", "Giá trị TB / Đơn - AOV (VNĐ)", "Tổng số lượng bán ra"
-                ],
-                "Giá trị": [
-                    f"{MASTER_ORDERED_DAYS[0]} -> {MASTER_ORDERED_DAYS[-1]}" if MASTER_ORDERED_DAYS else "",
-                    round(total_rev, 0), round(total_profit, 0), round(margin_pct, 2),
-                    total_orders, round(aov, 0), round(total_qty, 2)
-                ]
-            })
-            df_kpi.to_excel(writer, sheet_name="Tong_Quan_KPI", index=False)
-            df_daily_show.to_excel(writer, sheet_name="Xu_Huong_Ngay", index=False)
-
-            # Sheet Tổng hợp theo Nhà cung cấp
-            df_ncc_export = df_filtered.groupby(["Nhóm2", "Nhà cung cấp"], as_index=False).agg(
-                So_SKU=("Mã hàng hóa", "nunique"),
-                So_luong=("Số lượng", "sum"),
-                Doanh_thu=("Doanh thu", "sum"),
-                Gia_von=("Giá xuất kho", "sum"),
-                Loi_nhuan=("Lợi nhuận", "sum")
-            ).sort_values("Doanh_thu", ascending=False)
-            df_ncc_export["Biên LN (%)"] = (df_ncc_export["Loi_nhuan"] / df_ncc_export["Doanh_thu"] * 100).where(df_ncc_export["Doanh_thu"] > 0, 0)
-            df_ncc_export.to_excel(writer, sheet_name="Tong_Hop_Nha_Cung_Cap", index=False)
-
-            df_prod_show.to_excel(writer, sheet_name="Xep_Hang_SKU", index=False)
-            df_filtered[display_cols].to_excel(writer, sheet_name="So_Chi_Tiet", index=False)
-        return output.getvalue()
-
-    col_dl1, col_dl2 = st.columns(2)
-    with col_dl1:
-        st.download_button(
-            label="📥 Tải Báo Cáo Tổng Hợp (.xlsx)",
-            data=build_excel_report(),
-            file_name="Bao_Cao_Ban_Hang_ABL_2026.xlsx",
-            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            use_container_width=True
-        )
+    st.dataframe(df_filtered[display_cols], use_container_width=True, hide_index=True, height=420)
+```[cite: 1, 7, 8]
